@@ -437,6 +437,231 @@ static void test_indirect_punch(void)
 	printf("test_indirect_punch: completed\n");
 }
 
+static void alloc_ind_range(ext2_filsys fs, ext2_ino_t ino,
+			    struct ext2_inode *inode, blk64_t base_lblk,
+			    unsigned int n, blk64_t *pblks,
+			    const char *prefix)
+{
+	unsigned int	i;
+	errcode_t	retval;
+	char		msg[64];
+
+	for (i = 0; i < n; i++) {
+		retval = ext2fs_bmap2(fs, ino, inode, NULL, BMAP_ALLOC,
+				      base_lblk + i, NULL, &pblks[i]);
+		snprintf(msg, sizeof(msg), "%s_alloc_%u", prefix, i);
+		check_err(msg, retval, 0);
+	}
+}
+
+static void check_ind_range(ext2_filsys fs, ext2_ino_t ino,
+			    struct ext2_inode *inode, blk64_t base_lblk,
+			    const blk64_t *orig_pblks, unsigned int from,
+			    unsigned int to, int expect_mapped,
+			    const char *prefix)
+{
+	unsigned int	i;
+	blk64_t		pblk;
+	errcode_t	retval;
+	char		msg[64];
+
+	for (i = from; i <= to; i++) {
+		pblk = 0;
+		retval = ext2fs_bmap2(fs, ino, inode, NULL, 0,
+				      base_lblk + i, NULL, &pblk);
+		snprintf(msg, sizeof(msg), "%s_bmap_rc_%u", prefix, i);
+		check_err(msg, retval, 0);
+		snprintf(msg, sizeof(msg), "%s_pblk_%u", prefix, i);
+		check_u64(msg, pblk, expect_mapped ? orig_pblks[i] : 0);
+		snprintf(msg, sizeof(msg), "%s_bmap_%u", prefix, i);
+		check_u64(msg,
+			  ext2fs_test_block_bitmap2(fs->block_map,
+						    orig_pblks[i]),
+			  expect_mapped ? 1 : 0);
+	}
+}
+
+static void verify_ind_truncated(ext2_filsys fs, ext2_ino_t ino,
+				 blk64_t initial_free, const char *prefix)
+{
+	struct ext2_inode	inode;
+	errcode_t		retval;
+	int			i;
+	char			msg[64];
+
+	retval = ext2fs_punch(fs, ino, NULL, NULL, 0, ~0ULL);
+	snprintf(msg, sizeof(msg), "%s_trunc_rc", prefix);
+	check_err(msg, retval, 0);
+
+	retval = ext2fs_read_inode(fs, ino, &inode);
+	snprintf(msg, sizeof(msg), "%s_reread", prefix);
+	check_err(msg, retval, 0);
+
+	snprintf(msg, sizeof(msg), "%s_iblocks_zero", prefix);
+	check_u64(msg, ext2fs_inode_i_blocks(fs, &inode), 0);
+
+	snprintf(msg, sizeof(msg), "%s_iblock_zero", prefix);
+	for (i = 0; i < EXT2_N_BLOCKS; i++)
+		check_u64(msg, inode.i_block[i], 0);
+
+	snprintf(msg, sizeof(msg), "%s_free_restored", prefix);
+	check_u64(msg, ext2fs_free_blocks_count(fs->super), initial_free);
+}
+
+/*
+ * Suite 2b: Indirect punching across level boundaries (direct->IND,
+ * IND->DIND, DIND->TIND, intra-DIND L1 boundaries, and 4 KiB blocks)
+ */
+static void test_indirect_boundary_punch(void)
+{
+	ext2_filsys		fs = NULL;
+	struct ext2_inode	inode;
+	blk64_t			pblks[16];
+	blk64_t			tind_base = 12 + 256 + (256 * 256);
+	blk64_t			dind_l1_1 = 12 + 256 + 256;
+	blk64_t			initial_free;
+	errcode_t		retval;
+
+	setup_fs(&fs, 1024, 64);
+
+	/* 1. Direct -> IND boundary: 0 < start < 12, count <= 12 */
+	init_reg_inode(fs, 12, 0, &inode);
+	initial_free = ext2fs_free_blocks_count(fs->super);
+	alloc_ind_range(fs, 12, &inode, 0, 16, pblks, "s1");
+
+	retval = ext2fs_punch(fs, 12, &inode, NULL, 3, 13);
+	check_err("s1_punch_3_13", retval, 0);
+	check_ind_range(fs, 12, &inode, 0, pblks, 0, 2, 1, "s1_head");
+	check_ind_range(fs, 12, &inode, 0, pblks, 3, 13, 0, "s1_punched");
+	check_ind_range(fs, 12, &inode, 0, pblks, 14, 15, 1, "s1_tail");
+	check_u64("s1_ind_retained",
+		  inode.i_block[EXT2_IND_BLOCK] != 0, 1);
+	check_u64("s1_iblocks", ext2fs_inode_i_blocks(fs, &inode), 12);
+	verify_ind_truncated(fs, 12, initial_free, "s1");
+
+	/* 2. Exact level-end boundary (count == max - start) and +1 */
+	init_reg_inode(fs, 13, 0, &inode);
+	initial_free = ext2fs_free_blocks_count(fs->super);
+	alloc_ind_range(fs, 13, &inode, 8, 6, pblks, "s2");
+
+	retval = ext2fs_punch(fs, 13, &inode, NULL, 9, 11);
+	check_err("s2_punch_exact", retval, 0);
+	check_ind_range(fs, 13, &inode, 8, pblks, 0, 0, 1, "s2a_8");
+	check_ind_range(fs, 13, &inode, 8, pblks, 1, 3, 0, "s2a_9_11");
+	check_ind_range(fs, 13, &inode, 8, pblks, 4, 5, 1, "s2a_12_13");
+	check_u64("s2a_ind_retained",
+		  inode.i_block[EXT2_IND_BLOCK] != 0, 1);
+	check_u64("s2a_iblocks", ext2fs_inode_i_blocks(fs, &inode), 8);
+
+	retval = ext2fs_punch(fs, 13, &inode, NULL, 8, 12);
+	check_err("s2_punch_plus1", retval, 0);
+	check_ind_range(fs, 13, &inode, 8, pblks, 0, 0, 0, "s2b_8");
+	check_ind_range(fs, 13, &inode, 8, pblks, 4, 4, 0, "s2b_12");
+	check_ind_range(fs, 13, &inode, 8, pblks, 5, 5, 1, "s2b_13");
+	check_u64("s2b_ind_retained",
+		  inode.i_block[EXT2_IND_BLOCK] != 0, 1);
+	check_u64("s2b_iblocks", ext2fs_inode_i_blocks(fs, &inode), 4);
+	verify_ind_truncated(fs, 13, initial_free, "s2");
+
+	/* 3. IND -> DIND boundary (level 1 -> 2, count <= 256) */
+	init_reg_inode(fs, 14, 0, &inode);
+	initial_free = ext2fs_free_blocks_count(fs->super);
+	alloc_ind_range(fs, 14, &inode, 264, 7, pblks, "s3");
+
+	retval = ext2fs_punch(fs, 14, &inode, NULL, 265, 269);
+	check_err("s3_punch_265_269", retval, 0);
+	check_ind_range(fs, 14, &inode, 264, pblks, 0, 0, 1, "s3a_264");
+	check_ind_range(fs, 14, &inode, 264, pblks, 1, 5, 0, "s3a_265_269");
+	check_ind_range(fs, 14, &inode, 264, pblks, 6, 6, 1, "s3a_270");
+	check_u64("s3a_ind_retained",
+		  inode.i_block[EXT2_IND_BLOCK] != 0, 1);
+	check_u64("s3a_dind_retained",
+		  inode.i_block[EXT2_DIND_BLOCK] != 0, 1);
+	check_u64("s3a_iblocks", ext2fs_inode_i_blocks(fs, &inode), 10);
+
+	retval = ext2fs_punch(fs, 14, &inode, NULL, 264, 264);
+	check_err("s3_punch_264", retval, 0);
+	check_ind_range(fs, 14, &inode, 264, pblks, 0, 0, 0, "s3b_264");
+	check_u64("s3b_ind_freed", inode.i_block[EXT2_IND_BLOCK], 0);
+	check_ind_range(fs, 14, &inode, 264, pblks, 6, 6, 1, "s3b_270");
+	check_u64("s3b_dind_retained",
+		  inode.i_block[EXT2_DIND_BLOCK] != 0, 1);
+	check_u64("s3b_iblocks", ext2fs_inode_i_blocks(fs, &inode), 6);
+	verify_ind_truncated(fs, 14, initial_free, "s3");
+
+	/* 4. DIND -> TIND boundary (level 2 -> 3, count <= 65536) */
+	init_reg_inode(fs, 15, 0, &inode);
+	initial_free = ext2fs_free_blocks_count(fs->super);
+	alloc_ind_range(fs, 15, &inode, tind_base - 2, 5, pblks, "s4");
+
+	retval = ext2fs_punch(fs, 15, &inode, NULL,
+			      tind_base - 1, tind_base + 1);
+	check_err("s4_punch_dind_tind", retval, 0);
+	check_ind_range(fs, 15, &inode, tind_base - 2, pblks, 0, 0, 1,
+			"s4_head");
+	check_ind_range(fs, 15, &inode, tind_base - 2, pblks, 1, 3, 0,
+			"s4_punched");
+	check_ind_range(fs, 15, &inode, tind_base - 2, pblks, 4, 4, 1,
+			"s4_tail");
+	check_u64("s4_dind_retained",
+		  inode.i_block[EXT2_DIND_BLOCK] != 0, 1);
+	check_u64("s4_tind_retained",
+		  inode.i_block[EXT2_TIND_BLOCK] != 0, 1);
+	check_u64("s4_iblocks", ext2fs_inode_i_blocks(fs, &inode), 14);
+	verify_ind_truncated(fs, 15, initial_free, "s4");
+
+	/* 5. Intra-DIND L1 sub-indirect boundary (guards c49656b1) */
+	init_reg_inode(fs, 16, 0, &inode);
+	initial_free = ext2fs_free_blocks_count(fs->super);
+	alloc_ind_range(fs, 16, &inode, dind_l1_1 - 2, 5, pblks, "s5");
+
+	retval = ext2fs_punch(fs, 16, &inode, NULL, dind_l1_1, dind_l1_1);
+	check_err("s5_punch_single_l1_1", retval, 0);
+	check_ind_range(fs, 16, &inode, dind_l1_1 - 2, pblks, 0, 1, 1,
+			"s5a_before");
+	check_ind_range(fs, 16, &inode, dind_l1_1 - 2, pblks, 2, 2, 0,
+			"s5a_punched");
+	check_ind_range(fs, 16, &inode, dind_l1_1 - 2, pblks, 3, 4, 1,
+			"s5a_after");
+
+	retval = ext2fs_punch(fs, 16, &inode, NULL,
+			      dind_l1_1 - 1, dind_l1_1 + 1);
+	check_err("s5_punch_cross_l1", retval, 0);
+	check_ind_range(fs, 16, &inode, dind_l1_1 - 2, pblks, 0, 0, 1,
+			"s5b_head");
+	check_ind_range(fs, 16, &inode, dind_l1_1 - 2, pblks, 1, 1, 0,
+			"s5b_l1_0_end");
+	check_ind_range(fs, 16, &inode, dind_l1_1 - 2, pblks, 3, 3, 0,
+			"s5b_l1_1_next");
+	check_ind_range(fs, 16, &inode, dind_l1_1 - 2, pblks, 4, 4, 1,
+			"s5b_tail");
+	verify_ind_truncated(fs, 16, initial_free, "s5");
+
+	teardown_fs(&fs);
+
+	/* 6. 4 KiB blocksize direct -> IND boundary (generic/521) */
+	setup_fs_opts(&fs, 512, 64, 2, 0,
+		      EXT3_FEATURE_INCOMPAT_EXTENTS |
+		      EXT4_FEATURE_INCOMPAT_64BIT,
+		      EXT4_FEATURE_RO_COMPAT_HUGE_FILE);
+	init_reg_inode(fs, 12, 0, &inode);
+	initial_free = ext2fs_free_blocks_count(fs->super);
+	alloc_ind_range(fs, 12, &inode, 0, 16, pblks, "s6");
+
+	retval = ext2fs_punch(fs, 12, &inode, NULL, 3, 13);
+	check_err("s6_punch_3_13", retval, 0);
+	check_ind_range(fs, 12, &inode, 0, pblks, 0, 2, 1, "s6_head");
+	check_ind_range(fs, 12, &inode, 0, pblks, 3, 13, 0, "s6_punched");
+	check_ind_range(fs, 12, &inode, 0, pblks, 14, 15, 1, "s6_tail");
+	check_u64("s6_ind_retained",
+		  inode.i_block[EXT2_IND_BLOCK] != 0, 1);
+	check_u64("s6_iblocks", ext2fs_inode_i_blocks(fs, &inode), 48);
+	verify_ind_truncated(fs, 12, initial_free, "s6");
+
+	teardown_fs(&fs);
+	printf("test_indirect_boundary_punch: completed\n");
+}
+
 /*
  * Helper to insert a contiguous extent and allocate its physical blocks
  */
@@ -709,6 +934,7 @@ int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 
 	test_preconditions_and_inline_punch();
 	test_indirect_punch();
+	test_indirect_boundary_punch();
 	test_extent_punch();
 	test_bigalloc_punch();
 	test_punch_error_paths();
