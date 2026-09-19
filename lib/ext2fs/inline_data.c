@@ -72,6 +72,22 @@ static errcode_t ext2fs_inline_data_ea_get(struct ext2_inline_data *data)
 	} else if (retval)
 		goto err;
 
+	/*
+	 * The kernel only stores as much inline data in an inode as will
+	 * expand into a single file system block, so a "system.data" value
+	 * larger than this means the inode is corrupt.  Reject it here so
+	 * that callers can rely on the total inline data size (which is
+	 * EXT4_MIN_INLINE_DATA_SIZE + ea_size) never exceeding
+	 * fs->blocksize.
+	 */
+	if (data->ea_size >
+	    data->fs->blocksize - EXT4_MIN_INLINE_DATA_SIZE) {
+		ext2fs_free_mem(&data->ea_data);
+		data->ea_size = 0;
+		retval = EXT2_ET_EA_BAD_VALUE_SIZE;
+		goto err;
+	}
+
 err:
 	(void) ext2fs_xattrs_close(&handle);
 	return retval;
