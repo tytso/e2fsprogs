@@ -751,16 +751,22 @@ static int probe_ntfs(struct blkid_probe *probe,
 	label_str[0] = 0;
 
 	while (1) {
+		/* Don't read past mft_record_size buf on invalid offset */
+		if (attr_off > mft_record_size || sizeof(*attr) > mft_record_size - attr_off)
+			break;
+
 		attr = (struct file_attribute *) (buf_mft + attr_off);
 		attr_len = blkid_le32(attr->len);
 		attr_type = blkid_le32(attr->type);
 		val_off = blkid_le16(attr->value_offset);
 		val_len = blkid_le32(attr->value_len);
 
-		attr_off += attr_len;
+		/* Attribute length must be at least as large as header */
+		if (attr_len < sizeof(*attr))
+			break;
 
-		if ((attr_off > mft_record_size) ||
-		    (attr_len == 0))
+		/* End of this attribute must be within total record size */
+		if (attr_len > mft_record_size - attr_off)
 			break;
 
 		if (attr_type == MFT_RECORD_ATTR_END)
@@ -778,6 +784,8 @@ static int probe_ntfs(struct blkid_probe *probe,
 			}
 			*cp = 0;
 		}
+
+		attr_off += attr_len;
 	}
 
 	sprintf(uuid_str, "%016llX", blkid_le64(ns->volume_serial));
