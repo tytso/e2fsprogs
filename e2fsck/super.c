@@ -103,11 +103,6 @@ static int release_inode_block(ext2_filsys fs,
 	if (blk == 0)
 		return 0;
 
-	if (pb->last_cluster == cluster)
-		return 0;
-
-	pb->last_cluster = cluster;
-
 	if ((blk < fs->super->s_first_data_block) ||
 	    (blk >= ext2fs_blocks_count(fs->super))) {
 		fix_problem(ctx, PR_0_ORPHAN_ILLEGAL_BLOCK_NUM, pctx);
@@ -116,7 +111,8 @@ static int release_inode_block(ext2_filsys fs,
 		return BLOCK_ABORT;
 	}
 
-	if (!ext2fs_test_block_bitmap2(fs->block_map, blk)) {
+	if ((blockcnt < 0 || pb->last_cluster != cluster) &&
+	    !ext2fs_test_block_bitmap2(fs->block_map, blk)) {
 		fix_problem(ctx, PR_0_ORPHAN_ALREADY_CLEARED_BLOCK, pctx);
 		goto return_abort;
 	}
@@ -150,8 +146,10 @@ static int release_inode_block(ext2_filsys fs,
 		 * We don't remove direct blocks until we've reached
 		 * the truncation block.
 		 */
-		if (blockcnt >= 0 && blockcnt < pb->truncate_block)
+		if (blockcnt >= 0 && blockcnt < pb->truncate_block) {
+			pb->last_cluster = cluster;
 			return 0;
+		}
 		/*
 		 * If part of the last block needs truncating, we do
 		 * it here.
@@ -168,15 +166,22 @@ static int release_inode_block(ext2_filsys fs,
 			if (pb->errcode)
 				goto return_abort;
 		}
-		pb->truncated_blocks++;
 		*block_nr = 0;
 		retval |= BLOCK_CHANGED;
 	}
 
+	if (blockcnt >= 0) {
+		if (pb->last_cluster == cluster)
+			return retval;
+		pb->last_cluster = cluster;
+	}
+	if (pb->truncating)
+		pb->truncated_blocks++;
 	if (ctx->qctx)
-		quota_data_sub(ctx->qctx, pb->inode, 0, ctx->fs->blocksize);
+		quota_data_sub(ctx->qctx, pb->inode, 0,
+			       EXT2_CLUSTER_SIZE(fs->super));
 	ext2fs_block_alloc_stats2(fs, blk, -1);
-	ctx->free_blocks++;
+	ctx->free_blocks += EXT2FS_CLUSTER_RATIO(fs);
 	return retval;
 }
 
@@ -203,7 +208,7 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 	pb.abort = 0;
 	pb.errcode = 0;
 	pb.pctx = pctx;
-	pb.last_cluster = 0;
+	pb.last_cluster = ~(blk64_t)0;
 	pb.inode = inode;
 	if (inode->i_links_count) {
 		pb.truncating = 1;
@@ -253,9 +258,9 @@ release_acl:
 		if (count == 0) {
 			if (ctx->qctx)
 				quota_data_sub(ctx->qctx, inode, 0,
-						ctx->fs->blocksize);
+					       EXT2_CLUSTER_SIZE(fs->super));
 			ext2fs_block_alloc_stats2(fs, blk, -1);
-			ctx->free_blocks++;
+			ctx->free_blocks += EXT2FS_CLUSTER_RATIO(fs);
 		}
 		ext2fs_file_acl_block_set(fs, EXT2_INODE(inode), 0);
 	}
