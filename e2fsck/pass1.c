@@ -3114,6 +3114,7 @@ report_problem:
 		}
 
 		if (!is_leaf) {
+			struct ext2_extent_info e_info;
 			blk64_t lblk = extent.e_lblk;
 			int next_try_repairs = 1;
 
@@ -3150,8 +3151,6 @@ report_problem:
 			}
 			/* The next extent should match this index's logical start */
 			if (extent.e_lblk != lblk) {
-				struct ext2_extent_info e_info;
-
 				pctx->errcode = ext2fs_extent_get_info(ehandle,
 								       &e_info);
 				if (pctx->errcode) {
@@ -3177,6 +3176,35 @@ report_problem:
 					 next_try_repairs);
 			if (pctx->errcode)
 				return;
+			/*
+			 * If every entry in the lower node was cleared,
+			 * ext2fs_extent_delete() will have released that
+			 * node, removed the index entry which pointed at
+			 * it, and left the handle at this level -- or at
+			 * a higher level, if this node became empty and
+			 * was released in turn.  In that case there is no
+			 * lower node to come back up from and its block
+			 * must not be marked as in use.
+			 */
+			pctx->errcode = ext2fs_extent_get_info(ehandle,
+							       &e_info);
+			if (pctx->errcode) {
+				pctx->str = "ext2fs_extent_get_info";
+				return;
+			}
+			if (e_info.curr_level < info.curr_level)
+				return;
+			if (e_info.curr_level == info.curr_level) {
+				failed_csum = 0;
+				pctx->errcode = ext2fs_extent_get(ehandle,
+							EXT2_EXTENT_CURRENT,
+							&extent);
+				if (pctx->errcode == EXT2_ET_NO_CURRENT_NODE) {
+					pctx->errcode = 0;
+					break;
+				}
+				continue;
+			}
 			pctx->errcode = ext2fs_extent_get(ehandle,
 						  EXT2_EXTENT_UP, &extent);
 			if (pctx->errcode) {

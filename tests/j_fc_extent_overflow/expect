@@ -341,8 +341,582 @@ Inode 12, end of extent exceeds allowed value
 	(logical block 166, physical block 1383, len 1)
 Clear? yes
 
+Interior extent node level 3 of inode 12:
+Logical start 2 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 3 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 4 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 5 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 6 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 7 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 8 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 9 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 10 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 11 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 12 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 13 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 14 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 15 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 16 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 17 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 18 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 19 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 20 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 21 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 22 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 23 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 24 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 25 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 26 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 27 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 28 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 29 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 30 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 31 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 32 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 33 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 34 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 35 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 36 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 37 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 38 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 39 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 40 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 41 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 42 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 43 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 44 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 45 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 46 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 47 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 48 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 49 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 50 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 51 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 52 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 53 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 54 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 55 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 56 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 57 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 58 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 59 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 60 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 61 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 62 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 63 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 64 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 65 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 66 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 67 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 68 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 69 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 70 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 71 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 72 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 73 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 74 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 75 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 76 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 77 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 78 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 79 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 80 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 81 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 82 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 3 of inode 12:
+Logical start 83 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12 has a duplicate extent mapping
+	(logical block 166, invalid physical block 1383, len 1)
+Clear? yes
+
 Interior extent node level 2 of inode 12:
-Logical start 3 does not match logical start 0 at next level.  Fix? yes
+Logical start 1 does not match logical start 0 at next level.  Fix? yes
 
 Interior extent node level 3 of inode 12:
 Logical start 0 does not match logical start 166 at next level.  Fix? yes
@@ -351,24 +925,1202 @@ Inode 12, end of extent exceeds allowed value
 	(logical block 166, physical block 1383, len 1)
 Clear? yes
 
+Interior extent node level 2 of inode 12:
+Logical start 2 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967133)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 3 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967134)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 4 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967135)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 5 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967136)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 6 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967137)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 7 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967138)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 8 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967139)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 9 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967140)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 10 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967141)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 11 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967142)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 12 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967143)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 13 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967144)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 14 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967145)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 15 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967146)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 16 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967147)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 17 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967148)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 18 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967149)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 19 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967150)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 20 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967151)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 21 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967152)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 22 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967153)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 23 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967154)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 24 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967155)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 25 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967156)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 26 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967157)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 27 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967158)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 28 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967159)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 29 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967160)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 30 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967161)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 31 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967162)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 32 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967163)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 33 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967164)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 34 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967165)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 35 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967166)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 36 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967167)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 37 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967168)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 38 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967169)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 39 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967170)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 40 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967171)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 41 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967172)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 42 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967173)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 43 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967174)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 44 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967175)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 45 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967176)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 46 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967177)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 47 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967178)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 48 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967179)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 49 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967180)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 50 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967181)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 51 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967182)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 52 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967183)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 53 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967184)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 54 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967185)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 55 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967186)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 56 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967187)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 57 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967188)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 58 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967189)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 59 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967190)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 60 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967191)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 61 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967192)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 62 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967193)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 63 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967194)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 64 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967195)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 65 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967196)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 66 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967197)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 67 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967198)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 68 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967199)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 69 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967200)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 70 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967201)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 71 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967202)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 72 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967203)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 73 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967204)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 74 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967205)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 75 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967206)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 76 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967207)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 77 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967208)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 78 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967209)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 79 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967210)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 80 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967211)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 81 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967212)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 82 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12 has a duplicate extent mapping
+	(logical block 166, invalid physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 0 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12 has a duplicate extent mapping
+	(logical block 166, invalid physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 1 does not match logical start 0 at next level.  Fix? yes
+
+Interior extent node level 2 of inode 12:
+Logical start 0 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1203, len 4294967132)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 2 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967133)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 3 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967134)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 4 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967135)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 5 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967136)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 6 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967137)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 7 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967138)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 8 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967139)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 9 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967140)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 10 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967141)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 11 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967142)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 12 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967143)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 13 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967144)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 14 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967145)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 15 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967146)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 16 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967147)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 17 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967148)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 18 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967149)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 19 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967150)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 20 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967151)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 21 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967152)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 22 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967153)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 23 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967154)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 24 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967155)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 25 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967156)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 26 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967157)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 27 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967158)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 28 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967159)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 29 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967160)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 30 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967161)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 31 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967162)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 32 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967163)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 33 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967164)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 34 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967165)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 35 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967166)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 36 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967167)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 37 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967168)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 38 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967169)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 39 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967170)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 40 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967171)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 41 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967172)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 42 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967173)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 43 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967174)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 44 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967175)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 45 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967176)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 46 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967177)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 47 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967178)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 48 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967179)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 49 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967180)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 50 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967181)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 51 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967182)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 52 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967183)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 53 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967184)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 54 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967185)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 55 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967186)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 56 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967187)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 57 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967188)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 58 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967189)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 59 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967190)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 60 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967191)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 61 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967192)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 62 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967193)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 63 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967194)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 64 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967195)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 65 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967196)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 66 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967197)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 67 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967198)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 68 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967199)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 69 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967200)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 70 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967201)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 71 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967202)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 72 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967203)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 73 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967204)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 74 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967205)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 75 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967206)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 76 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967207)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 77 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967208)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 78 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967209)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 79 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967210)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 80 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967211)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 81 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967212)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 82 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12 has a duplicate extent mapping
+	(logical block 166, invalid physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 0 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12 has a duplicate extent mapping
+	(logical block 166, invalid physical block 1383, len 1)
+Clear? yes
+
+Interior extent node level 0 of inode 12:
+Logical start 1 does not match logical start 0 at next level.  Fix? yes
+
+Interior extent node level 1 of inode 12:
+Logical start 0 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12, end of extent exceeds allowed value
+	(logical block 166, physical block 1202, len 4294967132)
+Clear? yes
+
+Interior extent node level 0 of inode 12:
+Logical start 2 does not match logical start 166 at next level.  Fix? yes
+
+Inode 12 has a duplicate extent mapping
+	(logical block 166, invalid physical block 1383, len 1)
+Clear? yes
+
 Failed to iterate extents in inode 12
 	(op ext2fs_extent_fix_parents, blk 1383, lblk 166): Extent not found
 Clear inode? yes
+
+Inode 12 extent tree (at level 1) could be narrower.  Optimize? yes
 
 Inode 12, i_size is 0, should be 171008.  Fix? yes
 
 Restarting e2fsck from the beginning...
 Pass 1: Checking inodes, blocks, and sizes
+Pass 1E: Optimizing extent trees
 Pass 2: Checking directory structure
 Entry 'probe' in / (2) has deleted/unused inode 12.  Clear? yes
 
 Pass 3: Checking directory connectivity
 Pass 4: Checking reference counts
 Pass 5: Checking group summary information
-Free blocks count wrong for group #0 (1414, counted=1412).
+Free blocks count wrong for group #0 (1675, counted=1412).
 Fix? yes
 
-Free blocks count wrong (1414, counted=1412).
+Free blocks count wrong (1675, counted=1412).
 Fix? yes
 
 Inode bitmap differences:  -12
