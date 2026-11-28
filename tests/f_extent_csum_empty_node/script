@@ -1,0 +1,57 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+SKIP_GUNZIP="true"
+
+# Emptying a non-root extent tree node whose checksum is bad releases
+# the node immediately; e2fsck must not try to fix the checksum of the
+# released node.
+#
+#   only_leaf:    single leaf with a bad checksum and one invalid extent.
+#                 Emptying it collapses the root; the inode must survive
+#                 as an empty file rather than being cleared.
+#   first_of_two: two leaves; the first has a bad checksum and one
+#                 invalid extent, and the second has valid extents which
+#                 must survive.
+
+dd if=/dev/zero of=$TMPFILE bs=1k count=256 > /dev/null 2>&1
+$MKE2FS -Ft ext4 -O metadata_csum,^has_journal -o Linux -b 1024 $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write /dev/null only_leaf
+write /dev/null first_of_two
+setb 100 2
+extent_open only_leaf
+  insert_node 0 1 99999
+  split
+  extent_close
+extent_open first_of_two
+  insert_node 0 1 99999
+  insert_node --after 10 2 100
+  split
+  root
+  down
+  split
+  extent_close
+set_inode_field only_leaf i_size 1024
+set_inode_field only_leaf i_blocks 2
+set_inode_field first_of_two i_size 12288
+set_inode_field first_of_two i_blocks 8
+set_bg 0 free_blocks_count 224
+set_bg 0 bg_checksum calc
+set_super_value free_blocks_count 224
+q
+EOF
+
+leaf=$($DEBUGFS -R "ex only_leaf" $TMPFILE 2>/dev/null |
+	awk '$1 == "0/" && $2 == "1" { print $8; exit }')
+$DEBUGFS -w -R "zap_block -o 600 -l 1 -p 0x55 $leaf" $TMPFILE > /dev/null 2>&1
+
+leaf=$($DEBUGFS -R "ex first_of_two" $TMPFILE 2>/dev/null |
+	awk '$1 == "0/" && $2 == "1" { print $8; exit }')
+$DEBUGFS -w -R "zap_block -o 600 -l 1 -p 0x55 $leaf" $TMPFILE > /dev/null 2>&1
+
+. $cmd_dir/run_e2fsck
+
+unset leaf

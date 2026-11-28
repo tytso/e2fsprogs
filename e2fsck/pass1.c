@@ -2953,7 +2953,7 @@ static void scan_extent_node(e2fsck_t ctx, struct problem_context *pctx,
 	unsigned int		i, n;
 	int			is_dir, is_leaf;
 	problem_t		problem;
-	struct ext2_extent_info	info;
+	struct ext2_extent_info	info, e_info;
 	int			failed_csum = 0;
 
 	if (pctx->errcode == EXT2_ET_EXTENT_CSUM_INVALID)
@@ -3096,6 +3096,21 @@ report_problem:
 					pctx->str = "ext2fs_extent_fix_parents";
 					return;
 				}
+				/*
+				 * If that was the last entry in a non-root
+				 * node, the node has been released and the
+				 * handle is now in one of its ancestors.
+				 * There is nothing left here to scan, and
+				 * no node whose checksum could be fixed.
+				 */
+				pctx->errcode = ext2fs_extent_get_info(ehandle,
+								       &e_info);
+				if (pctx->errcode) {
+					pctx->str = "ext2fs_extent_get_info";
+					return;
+				}
+				if (e_info.curr_level < info.curr_level)
+					return;
 				pctx->errcode = ext2fs_extent_get(ehandle,
 								  EXT2_EXTENT_CURRENT,
 								  &extent);
@@ -3110,7 +3125,6 @@ report_problem:
 		}
 
 		if (!is_leaf) {
-			struct ext2_extent_info e_info;
 			blk64_t lblk = extent.e_lblk;
 			blk64_t next_end_block = end_block;
 			int next_try_repairs = 1;
