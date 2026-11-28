@@ -1,0 +1,57 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+SKIP_GUNZIP="true"
+OUT=$test_name.log
+EXP=$test_dir/expect
+
+dd if=/dev/zero of=$TMPFILE bs=1k count=256 > /dev/null 2>&1
+$MKE2FS -q -Ft ext4 -O ^has_journal -o Linux -b 1024 $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << 'EOF' > /dev/null 2>&1
+write /dev/null /prealloc
+write /dev/null /zero_size
+setb 100 2
+setb 110 30
+setb 150 10
+extent_open /prealloc
+  insert_node 0 2 100
+  insert_node --after --uninit 10 10 110
+  insert_node --after --uninit 20 10 120
+  insert_node --after --uninit 30 10 130
+  split
+  down
+  split
+  root
+  split
+  extent_close
+set_inode_field /prealloc size 2048
+extent_open /zero_size
+  insert_node --uninit 0 10 150
+  split
+  extent_close
+q
+EOF
+
+{
+	echo "debugfs: ex /prealloc"
+	$DEBUGFS -R "ex /prealloc" $TMPFILE 2>&1
+	echo "debugfs: ex /zero_size"
+	$DEBUGFS -R "ex /zero_size" $TMPFILE 2>&1
+} | sed -f $cmd_dir/filter.sed > $OUT
+
+rm -f $TMPFILE
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP

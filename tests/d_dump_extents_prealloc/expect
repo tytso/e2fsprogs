@@ -1,0 +1,13 @@
+debugfs: ex /prealloc
+Level Entries       Logical      Physical Length Flags
+ 0/ 2   1/  1     0 -    39    98             40
+ 1/ 2   1/  2     0 -    19    99             20
+ 2/ 2   1/  2     0 -     1   100 -   101      2 
+ 2/ 2   2/  2    10 -    19   110 -   119     10 Uninit
+ 1/ 2   2/  2    20 -    39   102             20
+ 2/ 2   1/  2    20 -    29   120 -   129     10 Uninit
+ 2/ 2   2/  2    30 -    39   130 -   139     10 Uninit
+debugfs: ex /zero_size
+Level Entries       Logical      Physical Length Flags
+ 0/ 1   1/  1     0 -     9   149             10
+ 1/ 1   1/  1     0 -     9   150 -   159     10 Uninit
