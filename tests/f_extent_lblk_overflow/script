@@ -1,0 +1,46 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+SKIP_GUNZIP="true"
+
+# Ext4 logical block numbers are 32-bit, and ext4_valid_extent() in the
+# kernel rejects any extent whose last block reaches 0xffffffff (where
+# lblock + len wraps to 0 or beyond).
+#
+#   wrap:      extent 0xfffffff0 len 32 (wraps past 2^32) -> must clear
+#   max_lblk:  extent 0xfffffff0 len 16 (ends at 0xffffffff) -> must clear
+#   valid_max: extent 0xfffffff0 len 15 (ends at 0xfffffffe) -> valid
+
+dd if=/dev/zero of=$TMPFILE bs=1k count=256 > /dev/null 2>&1
+$MKE2FS -Ft ext4 -O ^has_journal -o Linux -b 1024 $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write /dev/null wrap
+write /dev/null max_lblk
+write /dev/null valid_max
+setb 100 32
+setb 140 16
+setb 160 15
+extent_open wrap
+  insert_node 4294967280 32 100
+  extent_close
+extent_open max_lblk
+  insert_node 4294967280 16 140
+  extent_close
+extent_open valid_max
+  insert_node 4294967280 15 160
+  extent_close
+set_inode_field wrap i_size 4398046511104
+set_inode_field wrap i_blocks 64
+set_inode_field max_lblk i_size 4398046511104
+set_inode_field max_lblk i_blocks 32
+set_inode_field valid_max i_size 4398046510080
+set_inode_field valid_max i_blocks 30
+set_bg 0 free_blocks_count 166
+set_bg 0 bg_checksum calc
+set_super_value free_blocks_count 166
+q
+EOF
+
+. $cmd_dir/run_e2fsck
