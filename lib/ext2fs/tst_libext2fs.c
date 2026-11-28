@@ -46,6 +46,7 @@ void do_init_inode(int argc, ss_argv_t argv, int sci_idx, void *infop);
 void do_check_inode_blocks(int argc, ss_argv_t argv, int sci_idx, void *infop);
 void do_corrupt_extent_block(int argc, ss_argv_t argv, int sci_idx, void *infop);
 void do_fix_extents_csum(int argc, ss_argv_t argv, int sci_idx, void *infop);
+void do_fail_write(int argc, ss_argv_t argv, int sci_idx, void *infop);
 void do_test_extent_apis(int argc, ss_argv_t argv, int sci_idx, void *infop);
 
 /*
@@ -77,6 +78,7 @@ static void stdout_com_err_proc(const char *whoami, errcode_t code,
  */
 static unsigned char *mem_disk;
 static unsigned long long mem_disk_size;
+static unsigned long long mem_fail_write_blk = ~0ULL;
 static io_manager mem_io_manager;
 
 static errcode_t mem_open(const char *name, int flags EXT2FS_ATTR((unused)),
@@ -159,6 +161,8 @@ static errcode_t mem_write_blk64(io_channel channel, unsigned long long block,
 	offset = block * channel->block_size;
 	if (!mem_disk || offset + size > mem_disk_size)
 		return EXT2_ET_LLSEEK_FAILED;
+	if (block == mem_fail_write_blk)
+		return EXT2_ET_SHORT_WRITE;
 	memcpy(mem_disk + offset, buf, size);
 	return 0;
 }
@@ -392,6 +396,7 @@ void do_teardown_test_fs(int argc EXT2FS_ATTR((unused)),
 	if (mem_disk)
 		ext2fs_free_mem(&mem_disk);
 	mem_disk_size = 0;
+	mem_fail_write_blk = ~0ULL;
 }
 
 void do_init_inode(int argc, ss_argv_t argv, int sci_idx EXT2FS_ATTR((unused)),
@@ -562,6 +567,25 @@ void do_corrupt_extent_block(int argc, ss_argv_t argv,
 	       (unsigned long long) blk, argv[1]);
 out:
 	ext2fs_free_mem(&buf);
+}
+
+void do_fail_write(int argc, ss_argv_t argv,
+		   int sci_idx EXT2FS_ATTR((unused)),
+		   void *infop EXT2FS_ATTR((unused)))
+{
+	blk64_t	blk;
+
+	if (common_args_process(argc, argv, 1, 2, argv[0], "[blk]", 0))
+		return;
+	if (argc == 1) {
+		mem_fail_write_blk = ~0ULL;
+		printf("Writes will succeed\n");
+		return;
+	}
+	if (strtoblk(argv[0], argv[1], "block", &blk))
+		return;
+	mem_fail_write_blk = blk;
+	printf("Writes to block %llu will fail\n", (unsigned long long) blk);
 }
 
 void do_fix_extents_csum(int argc, ss_argv_t argv,

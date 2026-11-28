@@ -18,6 +18,9 @@ request do_check_inode_blocks, "Print inode i_blocks count",
 request do_corrupt_extent_block, "Corrupt an extent block for testing",
 	corrupt_extent_block;
 
+request do_fail_write, "Make writes to a block fail",
+	fail_write;
+
 request do_fix_extents_csum, "Fix extent block checksums on an inode",
 	fix_extents_csum;
 

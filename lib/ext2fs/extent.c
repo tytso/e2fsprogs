@@ -1696,9 +1696,10 @@ errcode_t ext2fs_extent_delete(ext2_extent_handle_t handle, int flags)
 				return retval;
 
 			retval = ext2fs_extent_delete(handle, flags);
-			handle->inode->i_blocks -=
-				(handle->fs->blocksize *
-				 EXT2FS_CLUSTER_RATIO(handle->fs)) / 512;
+			if (retval)
+				return retval;
+			(void) ext2fs_iblk_sub_blocks(handle->fs,
+						      handle->inode, 1);
 			retval = ext2fs_write_inode(handle->fs, handle->ino,
 						    handle->inode);
 			ext2fs_block_alloc_stats2(handle->fs,

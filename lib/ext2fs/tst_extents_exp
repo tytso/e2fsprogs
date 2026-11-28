@@ -1607,5 +1607,237 @@ goto extent ino 20, level 0, 1
 header: magic=f30a entries=42 max=84 depth=0 generation=0
 extent replace: 20 extent: lblk 0--0, len 1, pblk 498, flags: LEAF 
 after mid-tree split: status=OK, leaf0 entries=43/84, level=1/1
+debugfs: 
+# =========================================================================
+# 9. Releasing an emptied non-root extent node (i_blocks and error handling)
+# =========================================================================
+debugfs: setup
+Test filesystem initialized: 256 blocks, 64 inodes, blocksize 1024
+debugfs: feature huge_file
+Filesystem features: extent 64bit huge_file
+# 9a. i_blocks too small (e.g., corrupted filesystem): must not wrap
+debugfs: init_inode 20
+Initialized inode 20 (size 102400)
+debugfs: extent_open <20>
+header: magic=f30a entries=0 max=4 depth=0 generation=0
+debugfs: insert_node 0 1 200
+extent insert: 20 extent: lblk 0--0, len 1, pblk 200, flags: (none)
+extent replace: 20 extent: lblk 0--0, len 1, pblk 200, flags: (none)
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 2ND_VISIT 
+debugfs: split_node
+splitting node at level 0
+will copy out 1 of 1 entries at level 0
+will copy to new node at block 199
+extent replace: 20 extent: lblk 0--99, len 100, pblk 199, flags: (none)
+goto extent ino 20, level 0, 0
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+debugfs: extent_close
+debugfs: check_inode_blocks 20
+Inode 20: i_blocks=2
+debugfs: set_inode_field <20> blocks 0
+debugfs: extent_open <20>
+header: magic=f30a entries=1 max=4 depth=1 generation=0
+debugfs: root_node
+extent: lblk 0--99, len 100, pblk 199, flags: (none)
+debugfs: down_node
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+debugfs: delete_node
+extent delete 20 extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+extent delete 20 extent: lblk 0--99, len 100, pblk 199, flags: (none)
+debugfs: extent_close
+debugfs: check_inode_blocks 20
+Inode 20: i_blocks=0
+# 9b. 48-bit i_blocks (huge_file): must borrow from l_i_blocks_hi
+debugfs: init_inode 21
+Initialized inode 21 (size 102400)
+debugfs: extent_open <21>
+header: magic=f30a entries=0 max=4 depth=0 generation=0
+debugfs: insert_node 0 1 200
+extent insert: 21 extent: lblk 0--0, len 1, pblk 200, flags: (none)
+extent replace: 21 extent: lblk 0--0, len 1, pblk 200, flags: (none)
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 2ND_VISIT 
+debugfs: split_node
+splitting node at level 0
+will copy out 1 of 1 entries at level 0
+will copy to new node at block 199
+extent replace: 21 extent: lblk 0--99, len 100, pblk 199, flags: (none)
+goto extent ino 21, level 0, 0
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+debugfs: extent_close
+debugfs: set_inode_field <21> blocks 4294967296
+debugfs: check_inode_blocks 21
+Inode 21: i_blocks=4294967296
+debugfs: extent_open <21>
+header: magic=f30a entries=1 max=4 depth=1 generation=0
+debugfs: root_node
+extent: lblk 0--99, len 100, pblk 199, flags: (none)
+debugfs: down_node
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+debugfs: delete_node
+extent delete 21 extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+extent delete 21 extent: lblk 0--99, len 100, pblk 199, flags: (none)
+debugfs: extent_close
+debugfs: check_inode_blocks 21
+Inode 21: i_blocks=4294967294
+# 9c. EXT4_HUGE_FILE_FL: i_blocks is in fs blocks, not 512-byte sectors
+debugfs: init_inode 22
+Initialized inode 22 (size 102400)
+debugfs: extent_open <22>
+header: magic=f30a entries=0 max=4 depth=0 generation=0
+debugfs: insert_node 0 1 200
+extent insert: 22 extent: lblk 0--0, len 1, pblk 200, flags: (none)
+extent replace: 22 extent: lblk 0--0, len 1, pblk 200, flags: (none)
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 2ND_VISIT 
+debugfs: split_node
+splitting node at level 0
+will copy out 1 of 1 entries at level 0
+will copy to new node at block 199
+extent replace: 22 extent: lblk 0--99, len 100, pblk 199, flags: (none)
+goto extent ino 22, level 0, 0
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+debugfs: extent_close
+debugfs: set_inode_field <22> flags 0xC0000
+debugfs: set_inode_field <22> blocks 5
+debugfs: extent_open <22>
+header: magic=f30a entries=1 max=4 depth=1 generation=0
+debugfs: root_node
+extent: lblk 0--99, len 100, pblk 199, flags: (none)
+debugfs: down_node
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+debugfs: delete_node
+extent delete 22 extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+extent delete 22 extent: lblk 0--99, len 100, pblk 199, flags: (none)
+debugfs: extent_close
+debugfs: check_inode_blocks 22
+Inode 22: i_blocks=4
+# 9d. Write failure updating parent node: must return error, keep block
+debugfs: init_inode 23
+Initialized inode 23 (size 102400)
+debugfs: extent_open <23>
+header: magic=f30a entries=0 max=4 depth=0 generation=0
+debugfs: insert_node 0 1 200
+extent insert: 23 extent: lblk 0--0, len 1, pblk 200, flags: (none)
+extent replace: 23 extent: lblk 0--0, len 1, pblk 200, flags: (none)
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 2ND_VISIT 
+debugfs: insert_node --after 10 1 210
+extent insert: 23 extent: lblk 10--10, len 1, pblk 210, flags: (none)
+extent replace: 23 extent: lblk 10--10, len 1, pblk 210, flags: (none)
+extent: lblk 10--10, len 1, pblk 210, flags: LEAF 2ND_VISIT 
+debugfs: insert_node --after 20 1 220
+extent insert: 23 extent: lblk 20--20, len 1, pblk 220, flags: (none)
+extent replace: 23 extent: lblk 20--20, len 1, pblk 220, flags: (none)
+extent: lblk 20--20, len 1, pblk 220, flags: LEAF 2ND_VISIT 
+debugfs: insert_node --after 30 1 230
+extent insert: 23 extent: lblk 30--30, len 1, pblk 230, flags: (none)
+extent replace: 23 extent: lblk 30--30, len 1, pblk 230, flags: (none)
+extent: lblk 30--30, len 1, pblk 230, flags: LEAF 2ND_VISIT 
+debugfs: insert_node --after 40 1 240
+extent insert: 23 extent: lblk 40--40, len 1, pblk 240, flags: (none)
+node full (level 0) - splitting
+splitting node at level 0
+will copy out 4 of 4 entries at level 0
+will copy to new node at block 199
+extent replace: 23 extent: lblk 0--99, len 100, pblk 199, flags: (none)
+goto extent ino 23, level 0, 30
+header: magic=f30a entries=4 max=84 depth=0 generation=0
+extent replace: 23 extent: lblk 40--40, len 1, pblk 240, flags: (none)
+extent: lblk 40--40, len 1, pblk 240, flags: LEAF 
+debugfs: goto_block 0
+goto extent ino 23, level 0, 0
+header: magic=f30a entries=5 max=84 depth=0 generation=0
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+debugfs: split_node
+splitting node at level 1
+will copy out 2 of 5 entries at level 1
+will copy to new node at block 200
+extent replace: 23 extent: lblk 0--69, len 70, pblk 199, flags: (none)
+extent insert: 23 extent: lblk 30--59, len 30, pblk 200, flags: (none)
+extent replace: 23 extent: lblk 30--59, len 30, pblk 200, flags: (none)
+goto extent ino 23, level 0, 0
+header: magic=f30a entries=3 max=84 depth=0 generation=0
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+debugfs: goto_block 20
+goto extent ino 23, level 0, 20
+header: magic=f30a entries=3 max=84 depth=0 generation=0
+extent: lblk 20--20, len 1, pblk 220, flags: LEAF 
+debugfs: split_node
+splitting node at level 1
+will copy out 1 of 3 entries at level 1
+will copy to new node at block 201
+extent replace: 23 extent: lblk 0--9, len 10, pblk 199, flags: 2ND_VISIT 
+extent insert: 23 extent: lblk 20--39, len 20, pblk 201, flags: 2ND_VISIT 
+extent replace: 23 extent: lblk 20--39, len 20, pblk 201, flags: 2ND_VISIT 
+goto extent ino 23, level 0, 20
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 20--20, len 1, pblk 220, flags: LEAF 
+debugfs: goto_block 0
+goto extent ino 23, level 0, 0
+header: magic=f30a entries=2 max=84 depth=0 generation=0
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+debugfs: split_node
+splitting node at level 1
+will copy out 1 of 2 entries at level 1
+will copy to new node at block 202
+extent replace: 23 extent: lblk 0--9, len 10, pblk 199, flags: 2ND_VISIT 
+extent insert: 23 extent: lblk 10--19, len 10, pblk 202, flags: 2ND_VISIT 
+extent replace: 23 extent: lblk 10--19, len 10, pblk 202, flags: 2ND_VISIT 
+goto extent ino 23, level 0, 0
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+debugfs: root_node
+extent: lblk 0--9, len 10, pblk 199, flags: (none)
+debugfs: split_node
+splitting node at level 0
+will copy out 4 of 4 entries at level 0
+will copy to new node at block 198
+extent replace: 23 extent: lblk 0--99, len 100, pblk 198, flags: (none)
+goto extent ino 23, level 1, 0
+header: magic=f30a entries=4 max=84 depth=1 generation=0
+extent: lblk 0--9, len 10, pblk 199, flags: (none)
+debugfs: print_all
+extent: lblk 0--99, len 100, pblk 198, flags: (none)
+header: magic=f30a entries=4 max=84 depth=1 generation=0
+extent: lblk 0--9, len 10, pblk 199, flags: (none)
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+extent: lblk 0--9, len 10, pblk 199, flags: 2ND_VISIT 
+extent: lblk 10--19, len 10, pblk 202, flags: (none)
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 10--10, len 1, pblk 210, flags: LEAF 
+extent: lblk 10--19, len 10, pblk 202, flags: 2ND_VISIT 
+extent: lblk 20--29, len 10, pblk 201, flags: (none)
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 20--20, len 1, pblk 220, flags: LEAF 
+extent: lblk 20--29, len 10, pblk 201, flags: 2ND_VISIT 
+extent: lblk 30--99, len 70, pblk 200, flags: (none)
+header: magic=f30a entries=2 max=84 depth=0 generation=0
+extent: lblk 30--30, len 1, pblk 230, flags: LEAF 
+extent: lblk 40--40, len 1, pblk 240, flags: LEAF 
+extent: lblk 30--99, len 70, pblk 200, flags: 2ND_VISIT 
+extent: lblk 0--99, len 100, pblk 198, flags: 2ND_VISIT 
+debugfs: check_inode_blocks 23 202
+Inode 23: i_blocks=10, block 202 allocated=1
+debugfs: fail_write 198
+Writes to block 198 will fail
+debugfs: goto_block 10
+goto extent ino 23, level 0, 10
+header: magic=f30a entries=4 max=84 depth=1 generation=0
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 10--10, len 1, pblk 210, flags: LEAF 
+debugfs: delete_node
+extent delete 23 extent: lblk 10--10, len 1, pblk 210, flags: LEAF 
+extent delete 23 extent: lblk 10--19, len 10, pblk 202, flags: (none)
+delete_node: Attempt to write block to filesystem resulted in short write 
+debugfs: fail_write
+Writes will succeed
+debugfs: extent_close
+debugfs: check_inode_blocks 23 202
+Inode 23: i_blocks=10, block 202 allocated=1
 debugfs: teardown
 debugfs: quit
