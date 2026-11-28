@@ -1,0 +1,112 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+SKIP_GUNZIP="true"
+PASS_ZERO="true"
+
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -O ^has_journal -o Linux -b 1024 $TMPFILE 256 > /dev/null 2>&1
+
+# Construct six files exercising emptying non-root extent nodes during pass1:
+#   case1: depth 1, single leaf node completely emptied (collapses root)
+#   case2: depth 1, two leaf nodes, first emptied, second valid
+#   case3: depth 1, two leaf nodes, first valid, last emptied
+#   case4: depth 2, two root subtrees, first emptied across 2 levels, second valid
+#   case5: depth 2, level-1 node with 3 leaf children, middle leaf emptied
+#   case6: depth 2, level-1 node with 2 leaf children, first emptied (fix_parents)
+$DEBUGFS -w $TMPFILE << 'EOF' > /dev/null 2>&1
+write /dev/null /case1
+extent_open /case1
+  insert_node 0 1 99999
+  insert_node --after 1 1 99998
+  split
+  extent_close
+set_inode_field /case1 size 2048
+
+write /dev/null /case2
+setb 100 2
+extent_open /case2
+  insert_node 0 1 99999
+  insert_node --after 10 2 100
+  split
+  root
+  down
+  split
+  extent_close
+set_inode_field /case2 size 12288
+set_inode_field /case2 blocks 8
+
+write /dev/null /case3
+setb 105 2
+extent_open /case3
+  insert_node 0 2 105
+  insert_node --after 10 1 99999
+  split
+  root
+  down
+  split
+  extent_close
+set_inode_field /case3 size 11264
+set_inode_field /case3 blocks 8
+
+write /dev/null /case4
+setb 110 2
+extent_open /case4
+  insert_node 0 1 99999
+  insert_node --after 10 2 110
+  split
+  root
+  down
+  split
+  root
+  split
+  root
+  down
+  split
+  extent_close
+set_inode_field /case4 size 12288
+set_inode_field /case4 blocks 12
+
+write /dev/null /case5
+setb 115 2
+setb 120 2
+extent_open /case5
+  insert_node 0 2 115
+  insert_node --after 10 1 99999
+  insert_node --after 20 2 120
+  split
+  root
+  down
+  split
+  root
+  down
+  next_sib
+  split
+  root
+  split
+  extent_close
+set_inode_field /case5 size 22528
+set_inode_field /case5 blocks 16
+
+write /dev/null /case6
+setb 125 2
+extent_open /case6
+  insert_node 0 1 99999
+  insert_node --after 10 2 125
+  split
+  root
+  down
+  split
+  root
+  split
+  extent_close
+set_inode_field /case6 size 12288
+set_inode_field /case6 blocks 10
+q
+EOF
+
+AFTER_CMD='{ for f in /case1 /case2 /case3 /case4 /case5 /case6; do echo "blocks $f:"; $DEBUGFS -R "blocks $f" $TMPFILE 2>/dev/null; done; } | sed -f $cmd_dir/filter.sed > $test_name.0.log'
+
+. $cmd_dir/run_e2fsck
