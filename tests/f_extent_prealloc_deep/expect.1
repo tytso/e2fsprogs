@@ -1,0 +1,30 @@
+Pass 1: Checking inodes, blocks, and sizes
+Inode 15, end of extent exceeds allowed value
+	(logical block 50, physical block 660, len 60)
+Clear? yes
+
+Inode 15, i_blocks is 138, should be 18.  Fix? yes
+
+Inode 16, end of extent exceeds allowed value
+	(logical block 150, physical block 764, len 4294967226)
+Clear? yes
+
+Inode 16, i_blocks is 34, should be 28.  Fix? yes
+
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -(660--719) -(758--759) -764
+Fix? yes
+
+Free blocks count wrong for group #0 (948, counted=563).
+Fix? yes
+
+Free blocks count wrong (948, counted=563).
+Fix? yes
+
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 16/128 files (6.3% non-contiguous), 461/1024 blocks
+Exit status is 1

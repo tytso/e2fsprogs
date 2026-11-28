@@ -3002,7 +3002,8 @@ static void scan_extent_node(e2fsck_t ctx, struct problem_context *pctx,
 			problem = PR_1_EXTENT_BAD_START_BLK;
 		else if (extent.e_lblk < start_block)
 			problem = PR_1_OUT_OF_ORDER_EXTENTS;
-		else if (end_block && last_lblk > end_block)
+		else if (end_block &&
+			 (is_leaf ? last_lblk : extent.e_lblk) > end_block)
 			problem = PR_1_EXTENT_END_OUT_OF_BOUNDS;
 		else if (is_leaf && extent.e_len == 0)
 			problem = PR_1_EXTENT_LENGTH_ZERO;
@@ -3131,9 +3132,10 @@ report_problem:
 
 			/*
 			 * The entries in the lower node must end before
-			 * the next index entry in this node starts.  The
-			 * last index entry in a node has no such bound of
-			 * its own, so the lower node inherits the bound
+			 * the next index entry in this node starts, and
+			 * must not extend past the bound for this node.
+			 * The last index entry in a node has no next
+			 * entry, so the lower node inherits the bound
 			 * for this node, which is none at all for the
 			 * nodes along the right-hand edge of the tree.
 			 * Do not use last_lblk in that case: libext2fs
@@ -3147,7 +3149,8 @@ report_problem:
 			 * to it.
 			 */
 			if (info.num_entries && extent.e_len &&
-			    last_lblk && last_lblk < EXT_MAX_EXTENT_LBLK)
+			    last_lblk && last_lblk < EXT_MAX_EXTENT_LBLK &&
+			    (!end_block || last_lblk < end_block))
 				next_end_block = last_lblk;
 
 			blk = extent.e_pblk;

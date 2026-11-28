@@ -1,0 +1,53 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+SKIP_GUNZIP="true"
+PASS_ZERO="true"
+
+# When the second index entry in the root has a corrupt starting block
+# of 1, the first index entry's synthesized end block is 0.  e2fsck
+# treats end_block == 0 as "no bound", so it keeps the extents in the
+# first leaf and repairs the bad index key on the second entry rather
+# than clearing the first leaf and failing in ext2fs_extent_fix_parents.
+
+dd if=/dev/zero of=$TMPFILE bs=1k count=256 > /dev/null 2>&1
+$MKE2FS -Ft ext4 -O ^has_journal -o Linux -b 1024 $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write /dev/null sib1
+setb 100 8
+extent_open sib1
+  insert_node 0 2 100
+  insert_node --after 5 2 102
+  insert_node --after 10 2 104
+  insert_node --after 20 2 106
+  split
+  root
+  down
+  split
+  extent_close
+set_inode_field sib1 i_size 22528
+set_inode_field sib1 i_blocks 20
+set_bg 0 free_blocks_count 219
+set_bg 0 bg_checksum calc
+set_super_value free_blocks_count 219
+q
+EOF
+
+pb=$($DEBUGFS -R "ex sib1" $TMPFILE 2>/dev/null |
+	awk '$1 == "0/" && $2 == "1" && $3 == "2/" { print $8 }')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+extent_open sib1
+  root
+  next_sib
+  replace_node 1 1 $pb
+  extent_close
+q
+EOF
+
+AFTER_CMD='{ echo "blocks /sib1:"; $DEBUGFS -R "blocks /sib1" $TMPFILE 2>/dev/null; } | sed -f $cmd_dir/filter.sed > $test_name.0.log'
+
+. $cmd_dir/run_e2fsck
+
+unset pb
