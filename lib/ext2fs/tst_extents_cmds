@@ -370,5 +370,34 @@ delete_node
 fail_write
 extent_close
 check_inode_blocks 23 202
+
+# =========================================================================
+# 10. i_blocks accounting when extent_node_split() cannot reposition handle
+# =========================================================================
+setup
+# 10a. Zero-length file: root index entry starts at block 0 == EOF
+init_inode -s 0 24
+extent_open <24>
+insert_node 0 1 200
+split_node
+root_node
+split_node
+info
+extent_close
+check_inode_blocks 24
+# 10b. i_size is 10 blocks: last index entry starts at block 10 == EOF
+init_inode -s 10240 25
+extent_open <25>
+insert_node 0 10 210
+insert_node --after --uninit 10 10 220
+split_node
+goto_block 0
+split_node
+root_node
+next_sib
+split_node
+info
+extent_close
+check_inode_blocks 25
 teardown
 quit

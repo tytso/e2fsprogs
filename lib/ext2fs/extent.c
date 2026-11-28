@@ -1143,15 +1143,15 @@ static errcode_t extent_node_split(ext2_extent_handle_t handle,
 			goto done;
 	}
 
-	/* get handle back to our original position */
-	retval = ext2fs_extent_goto2(handle, orig_height, orig_lblk);
-	if (retval)
-		goto done;
-
-	/* new node hooked in, so update inode block count (do this here?) */
+	/* new node hooked in, so update inode block count */
 	ext2fs_iblk_add_blocks(handle->fs, handle->inode, 1);
 	retval = ext2fs_write_inode(handle->fs, handle->ino,
 				    handle->inode);
+	if (retval)
+		goto done;
+
+	/* get handle back to our original position */
+	retval = ext2fs_extent_goto2(handle, orig_height, orig_lblk);
 	if (retval)
 		goto done;
 

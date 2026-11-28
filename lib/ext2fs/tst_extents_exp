@@ -1839,5 +1839,101 @@ Writes will succeed
 debugfs: extent_close
 debugfs: check_inode_blocks 23 202
 Inode 23: i_blocks=10, block 202 allocated=1
+debugfs: 
+# =========================================================================
+# 10. i_blocks accounting when extent_node_split() cannot reposition handle
+# =========================================================================
+debugfs: setup
+Test filesystem initialized: 256 blocks, 64 inodes, blocksize 1024
+# 10a. Zero-length file: root index entry starts at block 0 == EOF
+debugfs: init_inode -s 0 24
+Initialized inode 24 (size 0)
+debugfs: extent_open <24>
+header: magic=f30a entries=0 max=4 depth=0 generation=0
+debugfs: insert_node 0 1 200
+extent insert: 24 extent: lblk 0--0, len 1, pblk 200, flags: (none)
+extent replace: 24 extent: lblk 0--0, len 1, pblk 200, flags: (none)
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 2ND_VISIT 
+debugfs: split_node
+splitting node at level 0
+will copy out 1 of 1 entries at level 0
+will copy to new node at block 199
+extent replace: 24 extent: lblk 0--18446744073709551615, len 0, pblk 199, flags: (none)
+goto extent ino 24, level 0, 0
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 0--0, len 1, pblk 200, flags: LEAF 
+debugfs: root_node
+extent: lblk 0--18446744073709551615, len 0, pblk 199, flags: (none)
+debugfs: split_node
+splitting node at level 0
+will copy out 1 of 1 entries at level 0
+will copy to new node at block 198
+extent replace: 24 extent: lblk 0--18446744073709551615, len 0, pblk 198, flags: (none)
+goto extent ino 24, level 1, 0
+header: magic=f30a entries=1 max=84 depth=1 generation=0
+split_node: Extent not found 
+debugfs: info
+extent: lblk 0--18446744073709551615, len 0, pblk 199, flags: (none)
+Current handle location: 1/1 (max: 84, bytes 996), level 1/2
+	max lblk: 4294967295, max pblk: 281474976710655
+	max_len: 32768, max_uninit_len: 32767
+debugfs: extent_close
+debugfs: check_inode_blocks 24
+Inode 24: i_blocks=4
+# 10b. i_size is 10 blocks: last index entry starts at block 10 == EOF
+debugfs: init_inode -s 10240 25
+Initialized inode 25 (size 10240)
+debugfs: extent_open <25>
+header: magic=f30a entries=0 max=4 depth=0 generation=0
+debugfs: insert_node 0 10 210
+extent insert: 25 extent: lblk 0--9, len 10, pblk 210, flags: (none)
+extent replace: 25 extent: lblk 0--9, len 10, pblk 210, flags: (none)
+extent: lblk 0--9, len 10, pblk 210, flags: LEAF 2ND_VISIT 
+debugfs: insert_node --after --uninit 10 10 220
+extent insert: 25 extent: lblk 10--19, len 10, pblk 220, flags: UNINIT 
+extent replace: 25 extent: lblk 10--19, len 10, pblk 220, flags: UNINIT 
+extent: lblk 10--19, len 10, pblk 220, flags: LEAF UNINIT 2ND_VISIT 
+debugfs: split_node
+splitting node at level 0
+will copy out 2 of 2 entries at level 0
+will copy to new node at block 209
+extent replace: 25 extent: lblk 0--9, len 10, pblk 209, flags: (none)
+goto extent ino 25, level 0, 10
+header: magic=f30a entries=2 max=84 depth=0 generation=0
+extent: lblk 10--19, len 10, pblk 220, flags: LEAF UNINIT 
+debugfs: goto_block 0
+goto extent ino 25, level 0, 0
+header: magic=f30a entries=2 max=84 depth=0 generation=0
+extent: lblk 0--9, len 10, pblk 210, flags: LEAF 
+debugfs: split_node
+splitting node at level 1
+will copy out 1 of 2 entries at level 1
+will copy to new node at block 210
+extent replace: 25 extent: lblk 0--18446744073709551615, len 0, pblk 209, flags: (none)
+extent insert: 25 extent: lblk 10--19, len 10, pblk 210, flags: (none)
+extent replace: 25 extent: lblk 10--19, len 10, pblk 210, flags: (none)
+goto extent ino 25, level 0, 0
+header: magic=f30a entries=1 max=84 depth=0 generation=0
+extent: lblk 0--9, len 10, pblk 210, flags: LEAF 
+debugfs: root_node
+extent: lblk 0--9, len 10, pblk 209, flags: (none)
+debugfs: next_sib
+extent: lblk 10--9, len 0, pblk 210, flags: (none)
+debugfs: split_node
+splitting node at level 0
+will copy out 2 of 2 entries at level 0
+will copy to new node at block 208
+extent replace: 25 extent: lblk 0--9, len 10, pblk 208, flags: (none)
+goto extent ino 25, level 1, 10
+header: magic=f30a entries=2 max=84 depth=1 generation=0
+split_node: Extent not found 
+debugfs: info
+extent: lblk 10--9, len 0, pblk 210, flags: (none)
+Current handle location: 2/2 (max: 84, bytes 984), level 1/2
+	max lblk: 4294967295, max pblk: 281474976710655
+	max_len: 32768, max_uninit_len: 32767
+debugfs: extent_close
+debugfs: check_inode_blocks 25
+Inode 25: i_blocks=6
 debugfs: teardown
 debugfs: quit
