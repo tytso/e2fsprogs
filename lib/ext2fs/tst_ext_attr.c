@@ -1279,6 +1279,11 @@ static void test_posix_acl_conversion(void)
 	ext4_acl_header			bad_disk_acl;
 	unsigned char			bad_disk_tag[sizeof(ext4_acl_header) +
 						     sizeof(ext4_acl_entry_short)];
+	unsigned char			short_trailer[sizeof(ext4_acl_header) +
+						      sizeof(ext4_acl_entry_short) +
+						      2];
+	unsigned char			trunc_long[sizeof(ext4_acl_header) +
+						   sizeof(ext4_acl_entry_short)];
 	void				*out_buf = NULL;
 	size_t				out_len = 0;
 	unsigned int			flags;
@@ -1430,6 +1435,40 @@ static void test_posix_acl_conversion(void)
 	retval = ext2fs_xattr_get(h, "system.posix_acl_access",
 				  &out_buf, &out_len);
 	check_err("get_acl_disk_bad_tag", retval, EINVAL);
+
+	/* 4) Disk ACL whose last entry is cut short by two bytes */
+	flags = XATTR_HANDLE_FLAG_RAW;
+	ext2fs_xattrs_flags(h, &flags, NULL);
+	memset(short_trailer, 0, sizeof(short_trailer));
+	((ext4_acl_header *) short_trailer)->a_version =
+		ext2fs_cpu_to_le32(EXT4_ACL_VERSION);
+	((ext4_acl_entry_short *) (short_trailer + sizeof(ext4_acl_header)))->e_tag =
+		ext2fs_cpu_to_le16(ACL_USER_OBJ);
+	retval = ext2fs_xattr_set(h, "system.posix_acl_access",
+				  short_trailer, sizeof(short_trailer));
+	check_err("set_raw_short_trailer_acl", retval, 0);
+	flags = 0;
+	ext2fs_xattrs_flags(h, &flags, NULL);
+	retval = ext2fs_xattr_get(h, "system.posix_acl_access",
+				  &out_buf, &out_len);
+	check_err("get_acl_disk_short_trailer", retval, EINVAL);
+
+	/* 5) Disk ACL whose trailing ACL_USER entry lacks its e_id */
+	flags = XATTR_HANDLE_FLAG_RAW;
+	ext2fs_xattrs_flags(h, &flags, NULL);
+	memset(trunc_long, 0, sizeof(trunc_long));
+	((ext4_acl_header *) trunc_long)->a_version =
+		ext2fs_cpu_to_le32(EXT4_ACL_VERSION);
+	((ext4_acl_entry_short *) (trunc_long + sizeof(ext4_acl_header)))->e_tag =
+		ext2fs_cpu_to_le16(ACL_USER);
+	retval = ext2fs_xattr_set(h, "system.posix_acl_access",
+				  trunc_long, sizeof(trunc_long));
+	check_err("set_raw_trunc_long_acl", retval, 0);
+	flags = 0;
+	ext2fs_xattrs_flags(h, &flags, NULL);
+	retval = ext2fs_xattr_get(h, "system.posix_acl_access",
+				  &out_buf, &out_len);
+	check_err("get_acl_disk_trunc_long", retval, EINVAL);
 
 	retval = ext2fs_xattrs_close(&h);
 	check_err("close_acl_final", retval, 0);
