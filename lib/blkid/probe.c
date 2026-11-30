@@ -751,6 +751,12 @@ static int probe_ntfs(struct blkid_probe *probe,
 	label_str[0] = 0;
 
 	while (1) {
+		/* The attribute header must lie within the MFT record */
+		if (attr_off < 0 ||
+		    attr_off + (int) sizeof(struct file_attribute) >
+							mft_record_size)
+			break;
+
 		attr = (struct file_attribute *) (buf_mft + attr_off);
 		attr_len = blkid_le16(attr->len);
 		attr_type = blkid_le32(attr->type);
@@ -767,8 +773,15 @@ static int probe_ntfs(struct blkid_probe *probe,
 			break;
 
 		if (attr_type == MFT_RECORD_ATTR_VOLUME_NAME) {
+			int val_start = (attr_off - attr_len) + val_off;
+
 			if (val_len > sizeof(label_str))
 				val_len = sizeof(label_str)-1;
+
+			/* The value must lie within the MFT record too */
+			if (val_off < 0 || val_start < 0 ||
+			    val_start + (int) val_len >= mft_record_size)
+				break;
 
 			for (i=0, cp=label_str; i < val_len; i+=2,cp++) {
 				val = ((__u8 *) attr) + val_off + i;
