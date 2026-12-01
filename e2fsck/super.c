@@ -70,7 +70,6 @@ struct process_block_struct {
 	char 		*buf;
 	struct problem_context *pctx;
 	int		truncating;
-	int		truncate_offset;
 	e2_blkcnt_t	truncate_block;
 	int		truncated_blocks;
 	int		abort;
@@ -150,22 +149,6 @@ static int release_inode_block(ext2_filsys fs,
 			pb->last_cluster = cluster;
 			return 0;
 		}
-		/*
-		 * If part of the last block needs truncating, we do
-		 * it here.
-		 */
-		if ((blockcnt == pb->truncate_block) && pb->truncate_offset) {
-			pb->errcode = io_channel_read_blk64(fs->io, blk, 1,
-							pb->buf);
-			if (pb->errcode)
-				goto return_abort;
-			memset(pb->buf + pb->truncate_offset, 0,
-			       fs->blocksize - pb->truncate_offset);
-			pb->errcode = io_channel_write_blk64(fs->io, blk, 1,
-							 pb->buf);
-			if (pb->errcode)
-				goto return_abort;
-		}
 		*block_nr = 0;
 		retval |= BLOCK_CHANGED;
 	}
@@ -232,6 +215,7 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 	ext2_filsys			fs = ctx->fs;
 	blk64_t				blk;
 	errcode_t			retval;
+	unsigned int			truncate_offset = 0;
 	__u32				count;
 
 	if (!ext2fs_inode_has_valid_blocks2(fs, EXT2_INODE(inode)))
@@ -249,11 +233,10 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 		pb.truncate_block = (e2_blkcnt_t)
 			((EXT2_I_SIZE(inode) + fs->blocksize - 1) /
 			 fs->blocksize);
-		pb.truncate_offset = inode->i_size % fs->blocksize;
+		truncate_offset = inode->i_size % fs->blocksize;
 	} else {
 		pb.truncating = 0;
 		pb.truncate_block = 0;
-		pb.truncate_offset = 0;
 	}
 	pb.truncated_blocks = 0;
 	if (pb.truncating && (inode->i_flags & EXT4_EXTENTS_FL)) {
@@ -309,6 +292,45 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 	if (pb.truncated_blocks)
 		ext2fs_iblk_sub_blocks(fs, EXT2_INODE(inode),
 				       pb.truncated_blocks);
+
+	/*
+	 * Zero the tail past i_size in the last kept block.  Skip
+	 * unmapped, unwritten, and encrypted blocks (e2fsck cannot
+	 * decrypt, and zeroing ciphertext would corrupt plaintext
+	 * below i_size).
+	 */
+	if (pb.truncating && truncate_offset &&
+	    !(inode->i_flags & EXT4_ENCRYPT_FL)) {
+		int ret_flags = 0;
+
+		retval = ext2fs_bmap2(fs, ino, EXT2_INODE(inode), block_buf,
+				      0, (blk64_t) (pb.truncate_block - 1),
+				      &ret_flags, &blk);
+		if (retval) {
+			com_err("release_inode_blocks", retval,
+				_("while calling ext2fs_bmap2 for inode %u"),
+				ino);
+			return 1;
+		}
+		if (blk && !(ret_flags & BMAP_RET_UNINIT)) {
+			retval = io_channel_read_blk64(fs->io, blk, 1, pb.buf);
+			if (retval) {
+				com_err("release_inode_blocks", retval,
+					_("while reading block %llu of inode %u"),
+					(unsigned long long) blk, ino);
+				return 1;
+			}
+			memset(pb.buf + truncate_offset, 0,
+			       fs->blocksize - truncate_offset);
+			retval = io_channel_write_blk64(fs->io, blk, 1, pb.buf);
+			if (retval) {
+				com_err("release_inode_blocks", retval,
+					_("while writing block %llu of inode %u"),
+					(unsigned long long) blk, ino);
+				return 1;
+			}
+		}
+	}
 release_acl:
 	if (inode->i_links_count)
 		return 0;

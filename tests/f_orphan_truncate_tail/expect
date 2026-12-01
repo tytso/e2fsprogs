@@ -1,0 +1,32 @@
+=== extent, hole, unwritten ===
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=1500)
+test_filesys: Truncating orphaned inode 13 (uid=0, gid=0, mode=0100644, size=1500)
+test_filesys: Truncating orphaned inode 14 (uid=0, gid=0, mode=0100644, size=1500)
+test_filesys: clean, 14/32 files, 32/256 blocks
+Exit status is 0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 14/32 files (14.3% non-contiguous), 32/256 blocks
+Exit status is 0
+ext_f head_X=476 tail_nonzero=0
+uninit_f tail_U=548
+=== encrypted ===
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=1500)
+test_filesys: clean, 12/32 files, 29/256 blocks
+Exit status is 0
+enc_f tail_E=548 lblk2=0
+=== indirect-mapped ===
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=1500)
+test_filesys: clean, 12/32 files, 29/256 blocks
+Exit status is 0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/32 files (8.3% non-contiguous), 29/256 blocks
+Exit status is 0
+ind_f head_Y=476 tail_nonzero=0

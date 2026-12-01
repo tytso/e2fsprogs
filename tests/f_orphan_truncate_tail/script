@@ -1,0 +1,132 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+DATA_X=$test_name.x.tmp
+DATA_H=$test_name.h.tmp
+DATA_U=$test_name.u.tmp
+DATA_E=$test_name.e.tmp
+DATA_Y=$test_name.y.tmp
+
+dd if=/dev/zero bs=1k count=4 2>/dev/null | tr '\0' 'X' > $DATA_X
+dd if=/dev/zero bs=1k count=4 2>/dev/null | tr '\0' 'H' > $DATA_H
+dd if=/dev/zero bs=1k count=4 2>/dev/null | tr '\0' 'U' > $DATA_U
+dd if=/dev/zero bs=1k count=4 2>/dev/null | tr '\0' 'E' > $DATA_E
+dd if=/dev/zero bs=1k count=4 2>/dev/null | tr '\0' 'Y' > $DATA_Y
+
+# Image 1: extent-mapped, hole at last kept block, and unwritten extent
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA_X ext_f
+set_inode_field ext_f mode 0100644
+write $DATA_H hole_f
+set_inode_field hole_f mode 0100644
+punch hole_f 1 1
+write $DATA_U uninit_f
+set_inode_field uninit_f mode 0100644
+quit
+EOF
+
+EXT_BLK=$($DEBUGFS -R "bmap ext_f 1" $TMPFILE 2>/dev/null)
+UNINIT_BLK=$($DEBUGFS -R "bmap uninit_f 1" $TMPFILE 2>/dev/null)
+
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+extent_open uninit_f
+set_bmap --uninit 1 $UNINIT_BLK
+extent_close
+set_inode_field ext_f size 1500
+set_inode_field ext_f dtime 13
+set_inode_field hole_f size 1500
+set_inode_field hole_f dtime 14
+set_inode_field uninit_f size 1500
+set_inode_field uninit_f dtime 0
+set_super_value last_orphan 12
+quit
+EOF
+
+rm -f $OUT.new
+echo "=== extent, hole, unwritten ===" >> $OUT.new
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+n1=$(dd if=$TMPFILE bs=1 skip=$((EXT_BLK * 1024)) count=476 2>/dev/null | tr -cd 'X' | wc -c | tr -d ' ')
+n2=$(dd if=$TMPFILE bs=1 skip=$((EXT_BLK * 1024 + 476)) count=548 2>/dev/null | tr -d '\0' | wc -c | tr -d ' ')
+echo "ext_f head_X=$n1 tail_nonzero=$n2" >> $OUT.new
+
+n3=$(dd if=$TMPFILE bs=1 skip=$((UNINIT_BLK * 1024 + 476)) count=548 2>/dev/null | tr -cd 'U' | wc -c | tr -d ' ')
+echo "uninit_f tail_U=$n3" >> $OUT.new
+
+# Image 2: encrypted inode (EXT4_ENCRYPT_FL must skip tail zeroing)
+touch $TMPFILE.enc
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O encrypt,^has_journal $TMPFILE.enc 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE.enc << EOF > /dev/null 2>&1
+write $DATA_E enc_f
+set_inode_field enc_f mode 0100644
+set_inode_field enc_f flags 0x80800
+set_inode_field enc_f size 1500
+set_inode_field enc_f dtime 0
+set_super_value last_orphan 12
+quit
+EOF
+
+ENC_BLK=$($DEBUGFS -R "bmap enc_f 1" $TMPFILE.enc 2>/dev/null)
+
+echo "=== encrypted ===" >> $OUT.new
+$FSCK -p -N test_filesys $TMPFILE.enc >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+n4=$(dd if=$TMPFILE.enc bs=1 skip=$((ENC_BLK * 1024 + 476)) count=548 2>/dev/null | tr -cd 'E' | wc -c | tr -d ' ')
+b2=$($DEBUGFS -R "bmap enc_f 2" $TMPFILE.enc 2>/dev/null)
+echo "enc_f tail_E=$n4 lblk2=$b2" >> $OUT.new
+
+# Image 3: indirect-mapped inode
+touch $TMPFILE.ind
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^extent,^has_journal $TMPFILE.ind 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE.ind << EOF > /dev/null 2>&1
+write $DATA_Y ind_f
+set_inode_field ind_f mode 0100644
+set_inode_field ind_f size 1500
+set_inode_field ind_f dtime 0
+set_super_value last_orphan 12
+quit
+EOF
+
+IND_BLK=$($DEBUGFS -R "bmap ind_f 1" $TMPFILE.ind 2>/dev/null)
+
+echo "=== indirect-mapped ===" >> $OUT.new
+$FSCK -p -N test_filesys $TMPFILE.ind >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE.ind >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+n5=$(dd if=$TMPFILE.ind bs=1 skip=$((IND_BLK * 1024)) count=476 2>/dev/null | tr -cd 'Y' | wc -c | tr -d ' ')
+n6=$(dd if=$TMPFILE.ind bs=1 skip=$((IND_BLK * 1024 + 476)) count=548 2>/dev/null | tr -d '\0' | wc -c | tr -d ' ')
+echo "ind_f head_Y=$n5 tail_nonzero=$n6" >> $OUT.new
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $TMPFILE.enc $TMPFILE.ind $DATA_X $DATA_H $DATA_U $DATA_E $DATA_Y $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP DATA_X DATA_H DATA_U DATA_E DATA_Y
+unset EXT_BLK UNINIT_BLK ENC_BLK IND_BLK n1 n2 n3 n4 n5 n6 b2 status
