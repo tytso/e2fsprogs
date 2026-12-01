@@ -1,0 +1,61 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+SKIP_GUNZIP="true"
+FSCK_OPT=-p
+TEST_DATA=$test_name.data.tmp
+CMD_FILE=$test_name.cmd.tmp
+
+# 350 alternating 1-block extents exceed 4 * 84 = 336 (depth 2 on 1K blocks).
+# 260 alternating 1-block extents span 4 leaves at depth 1; truncating to
+# keep 90 extents empties both a middle leaf (leaf 3) and the last leaf.
+dd if=/dev/zero bs=1k count=700 2>/dev/null | tr '\0' 'a' > $TEST_DATA
+
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O quota,^has_journal $TMPFILE 3M > /dev/null 2>&1
+
+{
+	echo "write $TEST_DATA depth2_zero"
+	echo "set_inode_field depth2_zero mode 0100644"
+	i=0
+	while [ $i -lt 350 ]; do
+		blk=$((i * 2 + 1))
+		echo "punch depth2_zero $blk $blk"
+		i=$((i + 1))
+	done
+	echo "quit"
+} > $CMD_FILE
+$DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
+
+dd if=/dev/zero bs=1k count=520 2>/dev/null | tr '\0' 'b' > $TEST_DATA
+{
+	echo "write $TEST_DATA depth1_mid"
+	echo "set_inode_field depth1_mid mode 0100644"
+	i=0
+	while [ $i -lt 260 ]; do
+		blk=$((i * 2 + 1))
+		echo "punch depth1_mid $blk $blk"
+		i=$((i + 1))
+	done
+	echo "quit"
+} > $CMD_FILE
+$DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
+
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field depth2_zero size 0
+set_inode_field depth2_zero dtime 13
+set_inode_field depth1_mid size 184320
+set_inode_field depth1_mid dtime 0
+set_super_value last_orphan 12
+quit
+EOF
+
+. $cmd_dir/run_e2fsck
+
+rm -f $TEST_DATA $CMD_FILE
+
+unset TEST_DATA CMD_FILE i blk

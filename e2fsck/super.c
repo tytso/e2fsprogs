@@ -185,6 +185,40 @@ static int release_inode_block(ext2_filsys fs,
 	return retval;
 }
 
+static int check_inode_block(ext2_filsys fs,
+			     blk64_t	*block_nr,
+			     e2_blkcnt_t blockcnt,
+			     blk64_t	ref_blk EXT2FS_ATTR((unused)),
+			     int	ref_offset EXT2FS_ATTR((unused)),
+			     void *priv_data)
+{
+	struct process_block_struct *pb =
+		(struct process_block_struct *) priv_data;
+	struct problem_context	*pctx = pb->pctx;
+	blk64_t			blk = *block_nr;
+
+	pctx->blk = blk;
+	pctx->blkcount = blockcnt;
+
+	if (blk == 0)
+		return 0;
+
+	if ((blk < fs->super->s_first_data_block) ||
+	    (blk >= ext2fs_blocks_count(fs->super))) {
+		fix_problem(pb->ctx, PR_0_ORPHAN_ILLEGAL_BLOCK_NUM, pctx);
+		pb->abort = 1;
+		return BLOCK_ABORT;
+	}
+
+	if (!ext2fs_test_block_bitmap2(fs->block_map, blk)) {
+		fix_problem(pb->ctx, PR_0_ORPHAN_ALREADY_CLEARED_BLOCK, pctx);
+		pb->abort = 1;
+		return BLOCK_ABORT;
+	}
+
+	return 0;
+}
+
 /*
  * This function releases an inode.  Returns 1 if an inconsistency was
  * found.  If the inode has a link count, then it is being truncated and
@@ -222,24 +256,59 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 		pb.truncate_offset = 0;
 	}
 	pb.truncated_blocks = 0;
-	retval = ext2fs_block_iterate3(fs, ino, BLOCK_FLAG_DEPTH_TRAVERSE,
-				      block_buf, release_inode_block, &pb);
-	if (retval) {
-		com_err("release_inode_blocks", retval,
-			_("while calling ext2fs_block_iterate for inode %u"),
-			ino);
-		return 1;
-	}
-	if (pb.abort)
-		return 1;
+	if (pb.truncating && (inode->i_flags & EXT4_EXTENTS_FL)) {
+		blk64_t	before = ext2fs_free_blocks_count(fs->super);
+		blk64_t	freed;
 
-	/* Refresh the inode since ext2fs_block_iterate may have changed it */
+		retval = ext2fs_block_iterate3(fs, ino,
+					       BLOCK_FLAG_READ_ONLY |
+					       BLOCK_FLAG_DEPTH_TRAVERSE,
+					       block_buf, check_inode_block,
+					       &pb);
+		if (retval) {
+			com_err("release_inode_blocks", retval,
+				_("while calling ext2fs_block_iterate for inode %u"),
+				ino);
+			return 1;
+		}
+		if (pb.abort)
+			return 1;
+
+		retval = ext2fs_punch(fs, ino, EXT2_INODE(inode), block_buf,
+				      (blk64_t) pb.truncate_block, ~0ULL);
+		freed = ext2fs_free_blocks_count(fs->super) - before;
+		ctx->free_blocks += freed;
+		if (freed && ctx->qctx)
+			quota_data_sub(ctx->qctx, inode, 0,
+				       freed * fs->blocksize);
+		if (retval) {
+			com_err("release_inode_blocks", retval,
+				_("while calling ext2fs_punch for inode %u"),
+				ino);
+			return 1;
+		}
+	} else {
+		retval = ext2fs_block_iterate3(fs, ino,
+					       BLOCK_FLAG_DEPTH_TRAVERSE,
+					       block_buf, release_inode_block,
+					       &pb);
+		if (retval) {
+			com_err("release_inode_blocks", retval,
+				_("while calling ext2fs_block_iterate for inode %u"),
+				ino);
+			return 1;
+		}
+		if (pb.abort)
+			return 1;
+	}
+
+	/* Refresh the inode since the block map may have changed */
 	e2fsck_read_inode_full(ctx, ino, EXT2_INODE(inode), sizeof(*inode),
-			"release_inode_blocks");
+			       "release_inode_blocks");
 
 	if (pb.truncated_blocks)
 		ext2fs_iblk_sub_blocks(fs, EXT2_INODE(inode),
-				pb.truncated_blocks);
+				       pb.truncated_blocks);
 release_acl:
 	if (inode->i_links_count)
 		return 0;
