@@ -1,0 +1,5 @@
+Setting extended default mount options to 'acl,user_xattr'
+Mount options:            acl,user_xattr
+Setting stride size to 1024
+Setting extended default mount options to 'noload,debug'
+Mount options:            noload,debug
