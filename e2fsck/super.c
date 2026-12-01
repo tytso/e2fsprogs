@@ -341,19 +341,21 @@ release_acl:
 		if (retval == EXT2_ET_BAD_EA_BLOCK_NUM) {
 			retval = 0;
 			count = 1;
-		}
-		if (retval) {
+		} else if (retval) {
 			com_err("release_inode_blocks", retval,
 		_("while calling ext2fs_adjust_ea_refcount2 for inode %u"),
 				ino);
 			return 1;
-		}
-		if (count == 0) {
-			if (ctx->qctx)
-				quota_data_sub(ctx->qctx, inode, 0,
+		} else {
+			if (ctx->qctx &&
+			    e2fsck_inode_counts_for_quota(fs, ino,
+							  EXT2_INODE(inode)))
+				quota_data_sub(ctx->qctx, inode, ino,
 					       EXT2_CLUSTER_SIZE(fs->super));
-			ext2fs_block_alloc_stats2(fs, blk, -1);
-			ctx->free_blocks += EXT2FS_CLUSTER_RATIO(fs);
+			if (count == 0) {
+				ext2fs_block_alloc_stats2(fs, blk, -1);
+				ctx->free_blocks += EXT2FS_CLUSTER_RATIO(fs);
+			}
 		}
 		ext2fs_file_acl_block_set(fs, EXT2_INODE(inode), 0);
 	}

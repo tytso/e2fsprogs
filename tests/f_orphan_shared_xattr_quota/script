@@ -1,0 +1,90 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+TEST_DATA=$test_name.data.tmp
+EA_DATA=$test_name.ea.tmp
+
+dd if=/dev/zero bs=1k count=1 2>/dev/null | tr '\0' 'y' > $TEST_DATA
+dd if=/dev/zero bs=600 count=1 2>/dev/null | tr '\0' 'v' > $EA_DATA
+
+rm -f $OUT.new
+
+echo "=== plain 1K unlinked orphan sharing xattr block (refcount 2) ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O quota,^has_journal $TMPFILE 512 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $TEST_DATA f1
+set_inode_field f1 mode 0100644
+ea_set -f $EA_DATA f1 user.big
+write $TEST_DATA f2
+set_inode_field f2 mode 0100644
+quit
+EOF
+EA=$($DEBUGFS -R "stat f1" $TMPFILE 2>/dev/null | awk '/File ACL:/{print $3}')
+$DEBUGFS -w -R "set_inode_field f2 file_acl $EA" $TMPFILE > /dev/null 2>&1
+printf '\002\000\000\000' | dd of=$TMPFILE bs=1 seek=$((EA * 1024 + 4)) conv=notrunc 2>/dev/null
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field f2 links_count 0
+set_inode_field f2 dtime 0
+unlink f2
+set_super_value last_orphan 13
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== bigalloc 1K/4K unlinked orphan sharing xattr block (refcount 2) ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O bigalloc,quota,^has_journal -C 4096 $TMPFILE 1M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $TEST_DATA f1
+set_inode_field f1 mode 0100644
+ea_set -f $EA_DATA f1 user.big
+write $TEST_DATA f2
+set_inode_field f2 mode 0100644
+quit
+EOF
+EA=$($DEBUGFS -R "stat f1" $TMPFILE 2>/dev/null | awk '/File ACL:/{print $3}')
+$DEBUGFS -w -R "set_inode_field f2 file_acl $EA" $TMPFILE > /dev/null 2>&1
+printf '\002\000\000\000' | dd of=$TMPFILE bs=1 seek=$((EA * 1024 + 4)) conv=notrunc 2>/dev/null
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field f2 links_count 0
+set_inode_field f2 dtime 0
+unlink f2
+set_super_value last_orphan 13
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $TEST_DATA $EA_DATA $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP TEST_DATA EA_DATA EA status

@@ -1,0 +1,22 @@
+=== plain 1K unlinked orphan sharing xattr block (refcount 2) ===
+test_filesys: Clearing orphaned inode 13 (uid=0, gid=0, mode=0100644, size=1024)
+test_filesys: clean, 12/64 files, 50/512 blocks
+Exit status is 0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/64 files (16.7% non-contiguous), 50/512 blocks
+Exit status is 0
+=== bigalloc 1K/4K unlinked orphan sharing xattr block (refcount 2) ===
+test_filesys: Clearing orphaned inode 13 (uid=0, gid=0, mode=0100644, size=1024)
+test_filesys: clean, 12/128 files, 88/1024 blocks
+Exit status is 0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/128 files (8.3% non-contiguous), 88/1024 blocks
+Exit status is 0
