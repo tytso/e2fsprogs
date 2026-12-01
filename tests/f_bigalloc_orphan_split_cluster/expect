@@ -1,0 +1,25 @@
+=== linked orphan truncated inside split cluster ===
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=336896)
+test_filesys: clean, 12/256 files, 1460/2048 blocks
+Exit status is 0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Free blocks count wrong (588, counted=592).
+Fix? no
+
+test_filesys: 12/256 files (25.0% non-contiguous), 1460/2048 blocks
+Exit status is 0
+=== unlinked orphan with split cluster ===
+test_filesys: Clearing orphaned inode 12 (uid=0, gid=0, mode=0100644, size=409600)
+test_filesys: clean, 11/256 files, 1120/2048 blocks
+Exit status is 0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 11/256 files (18.2% non-contiguous), 1120/2048 blocks
+Exit status is 0
