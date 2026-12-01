@@ -3670,10 +3670,7 @@ static void check_blocks(e2fsck_t ctx, struct problem_context *pctx,
 		}
 	}
 
-	if (ino != quota_type2inum(PRJQUOTA, fs->super) &&
-	    ino != fs->super->s_orphan_file_inum &&
-	    (ino == EXT2_ROOT_INO || ino >= EXT2_FIRST_INODE(ctx->fs->super)) &&
-	    !(inode->i_flags & EXT4_EA_INODE_FL)) {
+	if (e2fsck_inode_counts_for_quota(fs, ino, inode)) {
 		quota_data_add(ctx->qctx, (struct ext2_inode_large *) inode,
 			       ino,
 			       pb.num_blocks * EXT2_CLUSTER_SIZE(fs->super));

@@ -125,3 +125,17 @@ void e2fsck_validate_quota_inodes(e2fsck_t ctx)
 		}
 	}
 }
+
+/*
+ * Return non-zero if @ino is accounted for in quota usage.  Keep this in sync
+ * with pass 1's check_blocks() and every later pass that updates quota.
+ */
+int e2fsck_inode_counts_for_quota(ext2_filsys fs, ext2_ino_t ino,
+				  const struct ext2_inode *inode)
+{
+	return ino != quota_type2inum(PRJQUOTA, fs->super) &&
+	       ino != fs->super->s_orphan_file_inum &&
+	       (ino == EXT2_ROOT_INO ||
+		ino >= EXT2_FIRST_INODE(fs->super)) &&
+	       !(inode->i_flags & EXT4_EA_INODE_FL);
+}

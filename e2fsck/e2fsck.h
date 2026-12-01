@@ -601,6 +601,8 @@ extern void set_up_logging(e2fsck_t ctx);
 /* quota.c */
 extern void e2fsck_hide_quota(e2fsck_t ctx);
 extern void e2fsck_validate_quota_inodes(e2fsck_t ctx);
+extern int e2fsck_inode_counts_for_quota(ext2_filsys fs, ext2_ino_t ino,
+					 const struct ext2_inode *inode);
 
 /* pass1.c */
 extern errcode_t e2fsck_setup_icount(e2fsck_t ctx, const char *icount_name,

@@ -270,14 +270,21 @@ static errcode_t rewrite_extent_replay(e2fsck_t ctx, struct extent_list *list,
 #endif
 	struct ext2fs_extent	*ex, extent;
 	blk64_t			start_val, delta;
+	int			update_quota;
 
 	/* Reset extent tree */
 	inode->i_flags &= ~EXT4_EXTENTS_FL;
 	memset(inode->i_block, 0, sizeof(inode->i_block));
 
+	update_quota = ctx->qctx &&
+		e2fsck_inode_counts_for_quota(ctx->fs, list->ino,
+					      EXT2_INODE(inode));
+
 	/* Make a note of freed blocks */
-	quota_data_sub(ctx->qctx, inode, list->ino,
-		       list->blocks_freed * ctx->fs->blocksize);
+	if (update_quota && list->blocks_freed)
+		quota_data_sub(ctx->qctx, inode, list->ino,
+			       list->blocks_freed *
+			       EXT2_CLUSTER_SIZE(ctx->fs->super));
 	retval = ext2fs_iblk_sub_blocks(ctx->fs, EXT2_INODE(inode),
 					list->blocks_freed);
 	if (retval)
@@ -334,7 +341,7 @@ static errcode_t rewrite_extent_replay(e2fsck_t ctx, struct extent_list *list,
 
 	delta = ext2fs_get_stat_i_blocks(ctx->fs, EXT2_INODE(inode)) -
 		start_val;
-	if (delta)
+	if (update_quota && delta)
 		quota_data_add(ctx->qctx, inode, list->ino, delta << 9);
 
 #if defined(DEBUG) || defined(DEBUG_SUMMARY)

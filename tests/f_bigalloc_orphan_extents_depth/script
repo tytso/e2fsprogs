@@ -45,9 +45,6 @@ dd if=/dev/zero bs=4k count=520 2>/dev/null | tr '\0' 'b' > $TEST_DATA
 } > $CMD_FILE
 $DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
 
-# First -fy compacts the extent trees and initializes quota; the second
-# ensures quota is clean after Pass 1E extent optimization on bigalloc.
-$FSCK -fy $TMPFILE > /dev/null 2>&1
 $FSCK -fy $TMPFILE > /dev/null 2>&1
 
 $DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
