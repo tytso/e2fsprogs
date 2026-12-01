@@ -280,6 +280,7 @@ struct process_block_struct {
 	e2fsck_t	ctx;
 	ext2_ino_t	ino;
 	int		dup_blocks;
+	blk64_t		clusters;
 	blk64_t		cur_cluster, phys_cluster;
 	blk64_t		last_blk;
 	struct ext2_inode_large *inode;
@@ -336,8 +337,8 @@ static void pass1b(e2fsck_t ctx, char *block_buf)
 		pb.ino = ino;
 		pb.dup_blocks = 0;
 		pb.inode = &inode;
-		pb.cur_cluster = ~0;
-		pb.phys_cluster = ~0;
+		pb.cur_cluster = ~(blk64_t)0;
+		pb.phys_cluster = ~(blk64_t)0;
 		pb.last_blk = 0;
 		pb.pctx->blk = pb.pctx->blk2 = 0;
 
@@ -422,8 +423,10 @@ static int process_pass1b_block(ext2_filsys fs EXT2FS_ATTR((unused)),
 		add_dupe(ctx, p->ino, EXT2FS_B2C(fs, *block_nr), p->inode);
 
 finish:
-	p->cur_cluster = lc;
-	p->phys_cluster = pc;
+	if (blockcnt >= 0) {
+		p->cur_cluster = lc;
+		p->phys_cluster = pc;
+	}
 	return 0;
 }
 
@@ -660,24 +663,27 @@ static int delete_file_block(ext2_filsys fs,
 
 	c = EXT2FS_B2C(fs, *block_nr);
 	lc = EXT2FS_B2C(fs, blockcnt);
+	if (blockcnt >= 0 && lc == pb->cur_cluster && c == pb->phys_cluster)
+		return 0;
+
 	if (ext2fs_test_block_bitmap2(ctx->block_dup_map, *block_nr)) {
 		n = dict_lookup(&clstr_dict, INT_TO_VOIDPTR(c));
 		if (n) {
-			if (lc != pb->cur_cluster) {
-				p = (struct dup_cluster *) dnode_get(n);
-				decrement_badcount(ctx, *block_nr, p);
-				pb->dup_blocks++;
-			}
+			p = (struct dup_cluster *) dnode_get(n);
+			decrement_badcount(ctx, *block_nr, p);
+			pb->clusters++;
 		} else
 			com_err("delete_file_block", 0,
 			    _("internal error: can't find dup_blk for %llu\n"),
 				(unsigned long long) *block_nr);
 	} else {
-		if ((*block_nr % EXT2FS_CLUSTER_RATIO(ctx->fs)) == 0)
-			ext2fs_block_alloc_stats2(fs, *block_nr, -1);
-		pb->dup_blocks++;
+		ext2fs_block_alloc_stats2(fs, *block_nr, -1);
+		pb->clusters++;
 	}
-	pb->cur_cluster = lc;
+	if (blockcnt >= 0) {
+		pb->cur_cluster = lc;
+		pb->phys_cluster = c;
+	}
 
 	return 0;
 }
@@ -689,13 +695,17 @@ static void delete_file(e2fsck_t ctx, ext2_ino_t ino,
 	struct process_block_struct pb;
 	struct problem_context	pctx;
 	unsigned int		count;
+	int			charged;
 
 	clear_problem_context(&pctx);
 	pctx.ino = pb.ino = ino;
-	pb.dup_blocks = 0;
+	pb.clusters = 0;
 	pb.ctx = ctx;
 	pctx.str = "delete_file";
-	pb.cur_cluster = ~0;
+	pb.cur_cluster = ~(blk64_t)0;
+	pb.phys_cluster = ~(blk64_t)0;
+	charged = ctx->qctx &&
+		e2fsck_inode_counts_for_quota(fs, ino, EXT2_INODE(&dp->inode));
 
 	if (ext2fs_inode_has_valid_blocks2(fs, EXT2_INODE(&dp->inode)))
 		pctx.errcode = ext2fs_block_iterate3(fs, ino,
@@ -711,9 +721,13 @@ static void delete_file(e2fsck_t ctx, ext2_ino_t ino,
 	ext2fs_unmark_inode_bitmap2(ctx->inode_dir_map, ino);
 	ext2fs_unmark_inode_bitmap2(ctx->inode_used_map, ino);
 	ext2fs_inode_alloc_stats2(fs, ino, -1, LINUX_S_ISDIR(dp->inode.i_mode));
-	quota_data_sub(ctx->qctx, &dp->inode, ino,
-		       pb.dup_blocks * fs->blocksize);
-	quota_data_inodes(ctx->qctx, &dp->inode, ino, -1);
+	if (charged) {
+		if (pb.clusters)
+			quota_data_sub(ctx->qctx, &dp->inode, ino,
+				       pb.clusters *
+				       EXT2_CLUSTER_SIZE(fs->super));
+		quota_data_inodes(ctx->qctx, &dp->inode, ino, -1);
+	}
 
 	/* Inode may have changed by block_iterate, so reread it */
 	e2fsck_read_inode_full(ctx, ino, EXT2_INODE(&dp->inode),
@@ -730,10 +744,12 @@ static void delete_file(e2fsck_t ctx, ext2_ino_t ino,
 		if (pctx.errcode == EXT2_ET_BAD_EA_BLOCK_NUM) {
 			pctx.errcode = 0;
 			count = 1;
-		}
-		if (pctx.errcode) {
+		} else if (pctx.errcode) {
 			pctx.blk = file_acl_block;
 			fix_problem(ctx, PR_1B_ADJ_EA_REFCOUNT, &pctx);
+		} else if (charged) {
+			quota_data_sub(ctx->qctx, &dp->inode, ino,
+				       EXT2_CLUSTER_SIZE(fs->super));
 		}
 		/*
 		 * If the count is zero, then arrange to have the
@@ -748,8 +764,6 @@ static void delete_file(e2fsck_t ctx, ext2_ino_t ino,
 					  BLOCK_COUNT_EXTATTR, 0, 0, &pb);
 			ext2fs_file_acl_block_set(fs, EXT2_INODE(&dp->inode),
 						  file_acl_block);
-			quota_data_sub(ctx->qctx, &dp->inode, ino,
-				       fs->blocksize);
 		}
 	}
 }
