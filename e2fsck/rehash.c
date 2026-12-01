@@ -1046,10 +1046,7 @@ resort:
 		goto errout;
 
 	if ((osize > EXT2_I_SIZE(&inode)) &&
-	    (ino != quota_type2inum(PRJQUOTA, fs->super)) &&
-	    (ino != fs->super->s_orphan_file_inum) &&
-	    (ino == EXT2_ROOT_INO || ino >= EXT2_FIRST_INODE(ctx->fs->super)) &&
-	    !(inode.i_flags & EXT4_EA_INODE_FL)) {
+	    e2fsck_inode_counts_for_quota(fs, ino, EXT2_INODE(&inode))) {
 		quota_data_sub(ctx->qctx, &inode,
 			       ino, osize - EXT2_I_SIZE(&inode));
 	}

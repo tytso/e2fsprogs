@@ -1,0 +1,113 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+TEST_DATA=$test_name.data.tmp
+
+rm -f $OUT.new
+
+echo "=== bigalloc 4K/16K Pass 1E extent collapse ===" >> $OUT.new
+dd if=/dev/zero bs=4k count=12 2>/dev/null | tr '\0' 'a' > $TEST_DATA
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 4096 -O bigalloc,quota,^has_journal -C 16384 $TMPFILE 4M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $TEST_DATA f
+set_inode_field f mode 0100644
+punch f 4 7
+extent_open f
+root
+split
+extent_close
+quit
+EOF
+$FSCK -fy -E no_optimize_extents $TMPFILE > /dev/null 2>&1
+$FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== bigalloc 1K/4K block-mapped to extent conversion ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O bigalloc,quota,^has_journal -C 4096 $TMPFILE 1M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write /dev/null f
+set_inode_field f mode 0100644
+set_inode_field f flags 0
+setb 100 4
+setb 104 4
+setb 108 4
+setb 112 4
+setb 116 4
+set_inode_field f block[0] 100
+set_inode_field f block[1] 101
+set_inode_field f block[2] 102
+set_inode_field f block[3] 103
+set_inode_field f block[4] 104
+set_inode_field f block[5] 105
+set_inode_field f block[6] 106
+set_inode_field f block[7] 107
+set_inode_field f block[8] 108
+set_inode_field f block[9] 109
+set_inode_field f block[10] 110
+set_inode_field f block[11] 111
+set_inode_field f block[IND] 116
+set_inode_field f size 13312
+set_inode_field f blocks 40
+quit
+EOF
+# Put block 112 (0x70, little-endian) as first entry of indirect block 116
+printf '\160\000\000\000' | dd of=$TMPFILE bs=1 seek=$((116 * 1024)) conv=notrunc 2>/dev/null
+$FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== plain 1K Pass 1E on excluded orphan_file and prj_quota inodes ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O quota,project,orphan_file $TMPFILE 2M > /dev/null 2>&1
+ORPH=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Orphan file inode:/{print $4}')
+PRJ=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Project quota inode:/{print $4}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+extent_open <$ORPH>
+root
+split
+extent_close
+extent_open <$PRJ>
+root
+split
+extent_close
+quit
+EOF
+$FSCK -fy -E no_optimize_extents $TMPFILE > /dev/null 2>&1
+$FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $TEST_DATA $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP TEST_DATA ORPH PRJ status
