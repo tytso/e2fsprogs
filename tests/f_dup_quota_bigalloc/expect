@@ -1,0 +1,202 @@
+=== 3-way shared cluster delete ===
+Pass 1: Checking inodes, blocks, and sizes
+
+Running additional passes to resolve blocks claimed by more than one inode...
+Pass 1B: Rescanning for multiply-claimed blocks
+Multiply-claimed block(s) in inode 12: 28--31
+Multiply-claimed block(s) in inode 13: 28--31
+Multiply-claimed block(s) in inode 14: 28--31
+Pass 1C: Scanning directories for inodes with multiply-claimed blocks
+Pass 1D: Reconciling multiply-claimed blocks
+(There are 3 inodes containing multiply-claimed blocks.)
+
+File /f1 (inode #12, mod time Sun Sep  9 01:46:40 2001) 
+  has 1 multiply-claimed block(s), shared with 2 file(s):
+	/f3 (inode #14, mod time Sun Sep  9 01:46:40 2001)
+	/f2 (inode #13, mod time Sun Sep  9 01:46:40 2001)
+Clone multiply-claimed blocks<y>? no
+Delete file<y>? yes
+File /f2 (inode #13, mod time Sun Sep  9 01:46:40 2001) 
+  has 1 multiply-claimed block(s), shared with 2 file(s):
+	/f3 (inode #14, mod time Sun Sep  9 01:46:40 2001)
+	/f1 (inode #12, mod time Sun Sep  9 01:46:40 2001)
+Clone multiply-claimed blocks<y>? yes
+File /f3 (inode #14, mod time Sun Sep  9 01:46:40 2001) 
+  has 1 multiply-claimed block(s), shared with 2 file(s):
+	/f2 (inode #13, mod time Sun Sep  9 01:46:40 2001)
+	/f1 (inode #12, mod time Sun Sep  9 01:46:40 2001)
+Multiply-claimed blocks already reassigned or cloned.
+
+Pass 2: Checking directory structure
+Entry 'f1' in / (2) has deleted/unused inode 12.  Clear<y>? yes
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -56
+Fix<y>? yes
+Free blocks count wrong for group #0 (241, counted=242).
+Fix<y>? yes
+Free blocks count wrong (964, counted=968).
+Fix<y>? yes
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (65536, 4) != expected (81920, 5)
+Update quota info for quota type 0<y>? yes
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (65536, 4) != expected (81920, 5)
+Update quota info for quota type 1<y>? yes
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 13/256 files (0.0% non-contiguous), 56/1024 blocks
+Exit status is 1
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/256 files (0.0% non-contiguous), 56/1024 blocks
+Exit status is 0
+=== partial dup cluster and unaligned partial non-dup cluster delete ===
+Pass 1: Checking inodes, blocks, and sizes
+
+Running additional passes to resolve blocks claimed by more than one inode...
+Pass 1B: Rescanning for multiply-claimed blocks
+Multiply-claimed block(s) in inode 12: 28--31
+Multiply-claimed block(s) in inode 13: 28
+Pass 1C: Scanning directories for inodes with multiply-claimed blocks
+Pass 1D: Reconciling multiply-claimed blocks
+(There are 2 inodes containing multiply-claimed blocks.)
+
+File /f1 (inode #12, mod time Sun Sep  9 01:46:40 2001) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/f2 (inode #13, mod time Sun Sep  9 01:46:40 2001)
+Clone multiply-claimed blocks<y>? no
+Delete file<y>? no
+File /f2 (inode #13, mod time Sun Sep  9 01:46:40 2001) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/f1 (inode #12, mod time Sun Sep  9 01:46:40 2001)
+Clone multiply-claimed blocks<y>? no
+Delete file<y>? yes
+Pass 2: Checking directory structure
+Entry 'f2' in / (2) has deleted/unused inode 13.  Clear<y>? yes
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -52
+Fix<y>? yes
+Free blocks count wrong for group #0 (242, counted=243).
+Fix<y>? yes
+Free blocks count wrong (968, counted=972).
+Fix<y>? yes
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (49152, 3) != expected (81920, 4)
+Update quota info for quota type 0<y>? yes
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (49152, 3) != expected (81920, 4)
+Update quota info for quota type 1<y>? yes
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+
+test_filesys: ********** WARNING: Filesystem still has errors **********
+
+test_filesys: 12/256 files (8.3% non-contiguous), 52/1024 blocks
+Exit status is 4
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/256 files (0.0% non-contiguous), 52/1024 blocks
+Exit status is 0
+=== dup xattr block delete ===
+Pass 1: Checking inodes, blocks, and sizes
+
+Running additional passes to resolve blocks claimed by more than one inode...
+Pass 1B: Rescanning for multiply-claimed blocks
+Multiply-claimed block(s) in inode 12: 56
+Multiply-claimed block(s) in inode 13: 56
+Pass 1C: Scanning directories for inodes with multiply-claimed blocks
+Pass 1D: Reconciling multiply-claimed blocks
+(There are 2 inodes containing multiply-claimed blocks.)
+
+File /f1 (inode #12, mod time Sun Sep  9 01:46:40 2001) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/f2 (inode #13, mod time Sun Sep  9 01:46:40 2001)
+Clone multiply-claimed blocks<y>? no
+Delete file<y>? no
+File /f2 (inode #13, mod time Sun Sep  9 01:46:40 2001) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/f1 (inode #12, mod time Sun Sep  9 01:46:40 2001)
+Clone multiply-claimed blocks<y>? no
+Delete file<y>? yes
+Pass 2: Checking directory structure
+Entry 'f2' in / (2) has deleted/unused inode 13.  Clear<y>? yes
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -28
+Fix<y>? yes
+Free blocks count wrong for group #0 (242, counted=243).
+Fix<y>? yes
+Free blocks count wrong (968, counted=972).
+Fix<y>? yes
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (49152, 3) != expected (81920, 4)
+Update quota info for quota type 0<y>? yes
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (49152, 3) != expected (81920, 4)
+Update quota info for quota type 1<y>? yes
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+
+test_filesys: ********** WARNING: Filesystem still has errors **********
+
+test_filesys: 12/256 files (0.0% non-contiguous), 52/1024 blocks
+Exit status is 4
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/256 files (0.0% non-contiguous), 52/1024 blocks
+Exit status is 0
+=== shared xattr block and dup extent tree block delete ===
+Pass 1: Checking inodes, blocks, and sizes
+
+Running additional passes to resolve blocks claimed by more than one inode...
+Pass 1B: Rescanning for multiply-claimed blocks
+Multiply-claimed block(s) in inode 12: 52
+Multiply-claimed block(s) in inode 13: 52
+Pass 1C: Scanning directories for inodes with multiply-claimed blocks
+Pass 1D: Reconciling multiply-claimed blocks
+(There are 2 inodes containing multiply-claimed blocks.)
+
+File /f1 (inode #12, mod time Sun Sep  9 01:46:40 2001) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/f2 (inode #13, mod time Sun Sep  9 01:46:40 2001)
+Clone multiply-claimed blocks<y>? no
+Delete file<y>? yes
+File /f2 (inode #13, mod time Sun Sep  9 01:46:40 2001) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/f1 (inode #12, mod time Sun Sep  9 01:46:40 2001)
+Multiply-claimed blocks already reassigned or cloned.
+
+Pass 2: Checking directory structure
+Entry 'f1' in / (2) has deleted/unused inode 12.  Clear<y>? yes
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -64
+Fix<y>? yes
+Free blocks count wrong for group #0 (240, counted=241).
+Fix<y>? yes
+Free blocks count wrong (960, counted=964).
+Fix<y>? yes
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (81920, 4) != expected (147456, 5)
+Update quota info for quota type 0<y>? yes
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (81920, 4) != expected (147456, 5)
+Update quota info for quota type 1<y>? yes
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 13/256 files (7.7% non-contiguous), 60/1024 blocks
+Exit status is 1
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/256 files (0.0% non-contiguous), 60/1024 blocks
+Exit status is 0
