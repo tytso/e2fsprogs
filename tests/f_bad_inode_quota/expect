@@ -1,0 +1,126 @@
+=== plain 1K bad inodes with inline_data and external xattrs ===
+Pass 1: Checking inodes, blocks, and sizes
+Inode 15, i_blocks is 4, should be 2.  Fix? yes
+
+Inode 26, i_blocks is 4, should be 2.  Fix? yes
+
+Pass 2: Checking directory structure
+Symlink /fast_lnk (inode #12) is invalid.
+Clear? yes
+
+Symlink /fast_ea (inode #13) is invalid.
+Clear? yes
+
+Symlink /slow_lnk (inode #14) is invalid.
+Clear? yes
+
+Inode 15 (/bad_reg) has invalid mode (0170644).
+Clear? yes
+
+Inode 16 (/bad_inl) has invalid mode (0170644).
+Clear? yes
+
+Inode 18 (/bad_chr) is an illegal character device.
+Clear? yes
+
+Inode 21 (/bad_fifo) is an illegal FIFO.
+Clear? yes
+
+Inode 24 (/bad_sock) is an illegal socket.
+Clear? yes
+
+Inode 26 (/bad_shared_ea) has invalid mode (0170644).
+Clear? yes
+
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -35 -77
+Fix? yes
+
+Free blocks count wrong for group #0 (950, counted=952).
+Fix? yes
+
+Free blocks count wrong (950, counted=952).
+Fix? yes
+
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (19456, 8) != expected (27648, 17)
+Update quota info for quota type 0? yes
+
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (19456, 8) != expected (27648, 17)
+Update quota info for quota type 1? yes
+
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 17/128 files (11.8% non-contiguous), 72/1024 blocks
+Exit status is 1
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 17/128 files (11.8% non-contiguous), 72/1024 blocks
+Exit status is 0
+=== bigalloc 1K/4K bad-mode file ===
+Pass 1: Checking inodes, blocks, and sizes
+Inode 12, i_blocks is 16, should be 0.  Fix? yes
+
+Pass 2: Checking directory structure
+Inode 12 (/bad_big) has invalid mode (0170644).
+Clear? yes
+
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -(80--84)
+Fix? yes
+
+Free blocks count wrong for group #0 (234, counted=236).
+Fix? yes
+
+Free blocks count wrong (936, counted=944).
+Fix? yes
+
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (16384, 2) != expected (24576, 3)
+Update quota info for quota type 0? yes
+
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (16384, 2) != expected (24576, 3)
+Update quota info for quota type 1? yes
+
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 11/128 files (9.1% non-contiguous), 80/1024 blocks
+Exit status is 1
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 11/128 files (9.1% non-contiguous), 80/1024 blocks
+Exit status is 0
+=== bigalloc 1K/4K invalid slow symlink with split cluster ===
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Symlink /split_lnk (inode #12) is invalid.
+Clear? yes
+
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (16384, 2) != expected (434176, 3)
+Update quota info for quota type 0? yes
+
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (16384, 2) != expected (434176, 3)
+Update quota info for quota type 1? yes
+
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 11/256 files (18.2% non-contiguous), 112/2048 blocks
+Exit status is 1
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 11/256 files (9.1% non-contiguous), 112/2048 blocks
+Exit status is 0
