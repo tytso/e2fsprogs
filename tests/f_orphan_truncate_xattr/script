@@ -1,0 +1,58 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+TEST_DATA=$test_name.data.tmp
+EA_VAL=$test_name.ea.tmp
+
+dd if=$TEST_BITS of=$TEST_DATA bs=1k count=4 > /dev/null 2>&1
+dd if=/dev/zero bs=200 count=1 2>/dev/null | tr '\0' 'v' > $EA_VAL
+
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $TEST_DATA trunc_ea
+set_inode_field trunc_ea mode 0100644
+ea_set -f $EA_VAL trunc_ea user.big
+write $TEST_DATA unlink_ea
+set_inode_field unlink_ea mode 0100644
+ea_set -f $EA_VAL unlink_ea user.big
+set_inode_field trunc_ea size 1024
+set_inode_field trunc_ea dtime 13
+set_inode_field unlink_ea links_count 0
+set_inode_field unlink_ea dtime 0
+unlink unlink_ea
+set_super_value last_orphan 12
+quit
+EOF
+
+rm -f $OUT.new
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== xattrs on trunc_ea ===" >> $OUT.new
+$DEBUGFS -R "ea_list trunc_ea" $TMPFILE >> $OUT.new 2>&1
+
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $TEST_DATA $EA_VAL $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP TEST_DATA EA_VAL status

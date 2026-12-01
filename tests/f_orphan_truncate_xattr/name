@@ -1,0 +1,1 @@
+keep external xattr block when truncating an orphan inode
