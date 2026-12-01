@@ -2284,6 +2284,17 @@ static int parse_extended_opts(ext2_filsys fs, const char *opts)
 	}
 	strcpy(buf, opts);
 	for (token = buf; token && *token; token = next) {
+		if (!strncmp(token, "mount_opts=", 11)) {
+			arg = token + 11;
+			if (strlen(arg) >= sizeof(fs->super->s_mount_opts)) {
+				fprintf(stderr,
+					"Extended mount options too long\n");
+				r_usage++;
+				break;
+			}
+			ext_mount_opts = strdup(arg);
+			break;
+		}
 		p = strchr(token, ',');
 		next = 0;
 		if (p) {
@@ -2389,16 +2400,7 @@ static int parse_extended_opts(ext2_filsys fs, const char *opts)
 			       arg, hash_alg);
 			ext2fs_mark_super_dirty(fs);
 		} else if (!strcmp(token, "mount_opts")) {
-			if (!arg) {
-				r_usage++;
-				continue;
-			}
-			if (strlen(arg) >= sizeof(fs->super->s_mount_opts)) {
-				fprintf(stderr,
-					"Extended mount options too long\n");
-				continue;
-			}
-			ext_mount_opts = strdup(arg);
+			r_usage++;
 		} else if (!strcmp(token, "encoding")) {
 			if (!arg) {
 				r_usage++;

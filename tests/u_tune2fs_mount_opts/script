@@ -1,0 +1,25 @@
+OUT=$test_name.log
+EXP=$test_dir/expect
+
+rm -f $TMPFILE
+$MKE2FS -q -F -t ext4 -b 1024 $TMPFILE 32000 >> $OUT 2>&1
+
+$TUNE2FS -E mount_opts=acl,user_xattr $TMPFILE 2>&1 | \
+	sed -f $cmd_dir/filter.sed >> $OUT
+$DUMPE2FS -h $TMPFILE 2>/dev/null | sed -f $cmd_dir/filter.sed | \
+	grep 'Mount options:' >> $OUT
+
+$TUNE2FS -E stride=1024,mount_opts=noload,debug $TMPFILE 2>&1 | \
+	sed -f $cmd_dir/filter.sed >> $OUT
+$DUMPE2FS -h $TMPFILE 2>/dev/null | sed -f $cmd_dir/filter.sed | \
+	grep 'Mount options:' >> $OUT
+
+rm -f $TMPFILE
+if cmp -s $OUT $EXP; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+unset OUT EXP

@@ -181,7 +181,9 @@ Set a set of default mount options which will be used when the file
 system is mounted.  Unlike the bitmask-based default mount options which
 can be specified with the \fB\-o\fR option, \fImount_option_string\fR
 is an arbitrary string with a maximum length of 63 bytes, which is
-stored in the superblock.
+stored in the superblock.  Because the string may itself contain
+commas, this option must be the last one in the comma-separated
+extended option list.
 .IP
 The ext4 file system driver will first apply
 the bitmask-based default options, and then parse the \fImount_option_string\fR,
