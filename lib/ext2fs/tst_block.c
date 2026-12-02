@@ -1576,6 +1576,7 @@ static int nonleaf_iso_cb(ext2_filsys fs EXT2FS_ATTR((unused)),
 static void test_extent_mutation_edge_cases(void)
 {
 	ext2_filsys		fs = NULL;
+	struct ext2_inode	inode;
 	ext2_extent_handle_t	handle = NULL;
 	struct ext2fs_extent	extent;
 	struct iter_log		log;
@@ -1652,6 +1653,52 @@ static void test_extent_mutation_edge_cases(void)
 				       record_iter_cb, &log);
 	check_err("6g_ro_violation_interior", retval,
 		  EXT2_ET_RO_BLOCK_ITERATE);
+
+	/*
+	 * 6h: Mid-extent resume when blockcnt is already past extent.e_lblk
+	 * (overlapping extents [0..2]->700..702 and [1..4]->751..754).  The
+	 * second extent must resume at j = 2 (lblk 3 -> 753, lblk 4 -> 754)
+	 * rather than resetting blockcnt/j while keeping blk shifted.
+	 */
+	memset(&inode, 0, sizeof(inode));
+	inode.i_mode = LINUX_S_IFREG | 0644;
+	inode.i_size = 64 * fs->blocksize;
+	retval = ext2fs_write_inode(fs, 13, &inode);
+	check_err("6h_write_inode", retval, 0);
+	retval = ext2fs_extent_open(fs, 13, &handle);
+	check_err("6h_open", retval, 0);
+	memset(&extent, 0, sizeof(extent));
+	extent.e_lblk = 0;
+	extent.e_len = 3;
+	extent.e_pblk = 700;
+	extent.e_flags = EXT2_EXTENT_FLAGS_LEAF;
+	retval = ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				      &extent);
+	check_err("6h_ins1", retval, 0);
+	extent.e_lblk = 1;
+	extent.e_len = 4;
+	extent.e_pblk = 751;
+	extent.e_flags = EXT2_EXTENT_FLAGS_LEAF;
+	retval = ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				      &extent);
+	check_err("6h_ins2", retval, 0);
+	ext2fs_extent_free(handle);
+
+	reset_log(&log);
+	retval = ext2fs_block_iterate3(fs, 13, BLOCK_FLAG_DATA_ONLY, NULL,
+				       record_iter_cb, &log);
+	check_err("6h_mid_resume", retval, 0);
+	{
+		static const struct iter_entry exp_mid_resume[] = {
+			{ 700, 0, 0, 0 },
+			{ 701, 1, 0, 0 },
+			{ 702, 2, 0, 0 },
+			{ 753, 3, 0, 0 },
+			{ 754, 4, 0, 0 },
+		};
+
+		check_iter_log("6h_mid_resume_cb", &log, exp_mid_resume, 5);
+	}
 
 	teardown_fs(&fs);
 	printf("test_extent_mutation_edge_cases: completed\n");

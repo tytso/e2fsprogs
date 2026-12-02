@@ -508,9 +508,7 @@ errcode_t ext2fs_block_iterate3(ext2_filsys fs,
 				blockcnt = extent.e_lblk;
 			j = blockcnt - extent.e_lblk;
 			blk += j;
-			for (blockcnt = extent.e_lblk, j = 0;
-			     j < extent.e_len;
-			     blk++, blockcnt++, j++) {
+			for (; j < extent.e_len; blk++, blockcnt++, j++) {
 				new_blk = blk;
 				r = (*ctx.func)(fs, &new_blk, blockcnt,
 						0, 0, priv_data);
