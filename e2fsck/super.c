@@ -277,11 +277,13 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 	pb.ino = ino;
 	pb.counts_for_quota = counts_for_quota;
 	if (inode->i_links_count) {
+		__u64 size = EXT2_I_SIZE(inode);
+
 		pb.truncating = 1;
+		truncate_offset = size % fs->blocksize;
 		pb.truncate_block = (e2_blkcnt_t)
-			((EXT2_I_SIZE(inode) + fs->blocksize - 1) /
-			 fs->blocksize);
-		truncate_offset = inode->i_size % fs->blocksize;
+			((size >> EXT2_BLOCK_SIZE_BITS(fs->super)) +
+			 (truncate_offset ? 1 : 0));
 	} else {
 		pb.truncating = 0;
 		pb.truncate_block = 0;
@@ -360,33 +362,50 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 	 */
 	if (pb.truncating && truncate_offset &&
 	    !(inode->i_flags & EXT4_ENCRYPT_FL)) {
-		int ret_flags = 0;
+		blk64_t	last_blk = (blk64_t) (pb.truncate_block - 1);
+		blk64_t	max_blk;
+		int	ret_flags = 0;
 
-		retval = ext2fs_bmap2(fs, ino, EXT2_INODE(inode), block_buf,
-				      0, (blk64_t) (pb.truncate_block - 1),
-				      &ret_flags, &blk);
-		if (retval) {
-			com_err("release_inode_blocks", retval,
-				_("while calling ext2fs_bmap2 for inode %u"),
-				ino);
-			return 1;
+		if (inode->i_flags & EXT4_EXTENTS_FL) {
+			max_blk = EXT_MAX_EXTENT_LBLK;
+		} else {
+			blk64_t addr_per_blk = fs->blocksize >> 2;
+
+			max_blk = EXT2_NDIR_BLOCKS + addr_per_blk +
+				addr_per_blk * addr_per_blk +
+				addr_per_blk * addr_per_blk * addr_per_blk - 1;
+			if (max_blk > EXT_MAX_EXTENT_LBLK)
+				max_blk = EXT_MAX_EXTENT_LBLK;
 		}
-		if (blk && !(ret_flags & BMAP_RET_UNINIT)) {
-			retval = io_channel_read_blk64(fs->io, blk, 1, pb.buf);
+		if (last_blk <= max_blk) {
+			retval = ext2fs_bmap2(fs, ino, EXT2_INODE(inode),
+					      block_buf, 0, last_blk,
+					      &ret_flags, &blk);
 			if (retval) {
 				com_err("release_inode_blocks", retval,
-					_("while reading block %llu of inode %u"),
-					(unsigned long long) blk, ino);
+					_("while calling ext2fs_bmap2 for inode %u"),
+					ino);
 				return 1;
 			}
-			memset(pb.buf + truncate_offset, 0,
-			       fs->blocksize - truncate_offset);
-			retval = io_channel_write_blk64(fs->io, blk, 1, pb.buf);
-			if (retval) {
-				com_err("release_inode_blocks", retval,
-					_("while writing block %llu of inode %u"),
-					(unsigned long long) blk, ino);
-				return 1;
+			if (blk && !(ret_flags & BMAP_RET_UNINIT)) {
+				retval = io_channel_read_blk64(fs->io, blk, 1,
+							       pb.buf);
+				if (retval) {
+					com_err("release_inode_blocks", retval,
+						_("while reading block %llu of inode %u"),
+						(unsigned long long) blk, ino);
+					return 1;
+				}
+				memset(pb.buf + truncate_offset, 0,
+				       fs->blocksize - truncate_offset);
+				retval = io_channel_write_blk64(fs->io, blk, 1,
+								pb.buf);
+				if (retval) {
+					com_err("release_inode_blocks", retval,
+						_("while writing block %llu of inode %u"),
+						(unsigned long long) blk, ino);
+					return 1;
+				}
 			}
 		}
 	}
