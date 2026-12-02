@@ -79,6 +79,8 @@ struct process_block_struct {
 	blk64_t		last_blk;
 	ext2fs_block_bitmap seen_blocks;
 	struct ext2_inode_large *inode;
+	ext2_ino_t	ino;
+	int		counts_for_quota;
 };
 
 static int release_inode_block(ext2_filsys fs,
@@ -163,8 +165,8 @@ static int release_inode_block(ext2_filsys fs,
 	}
 	if (pb->truncating)
 		pb->truncated_blocks++;
-	if (ctx->qctx)
-		quota_data_sub(ctx->qctx, pb->inode, 0,
+	if (pb->counts_for_quota)
+		quota_data_sub(ctx->qctx, pb->inode, pb->ino,
 			       EXT2_CLUSTER_SIZE(fs->super));
 	ext2fs_block_alloc_stats2(fs, blk, -1);
 	ctx->free_blocks += EXT2FS_CLUSTER_RATIO(fs);
@@ -254,6 +256,10 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 	errcode_t			retval;
 	unsigned int			truncate_offset = 0;
 	__u32				count;
+	int				counts_for_quota;
+
+	counts_for_quota = ctx->qctx &&
+		e2fsck_inode_counts_for_quota(fs, ino, EXT2_INODE(inode));
 
 	if (!ext2fs_inode_has_valid_blocks2(fs, EXT2_INODE(inode)))
 		goto release_acl;
@@ -268,6 +274,8 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 	pb.last_blk = 0;
 	pb.seen_blocks = NULL;
 	pb.inode = inode;
+	pb.ino = ino;
+	pb.counts_for_quota = counts_for_quota;
 	if (inode->i_links_count) {
 		pb.truncating = 1;
 		pb.truncate_block = (e2_blkcnt_t)
@@ -312,8 +320,8 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 				      (blk64_t) pb.truncate_block, ~0ULL);
 		freed = ext2fs_free_blocks_count(fs->super) - before;
 		ctx->free_blocks += freed;
-		if (freed && ctx->qctx)
-			quota_data_sub(ctx->qctx, inode, 0,
+		if (freed && counts_for_quota)
+			quota_data_sub(ctx->qctx, inode, ino,
 				       freed * fs->blocksize);
 		if (retval) {
 			com_err("release_inode_blocks", retval,
@@ -398,9 +406,7 @@ release_acl:
 				ino);
 			return 1;
 		} else {
-			if (ctx->qctx &&
-			    e2fsck_inode_counts_for_quota(fs, ino,
-							  EXT2_INODE(inode)))
+			if (counts_for_quota)
 				quota_data_sub(ctx->qctx, inode, ino,
 					       EXT2_CLUSTER_SIZE(fs->super));
 			if (count == 0) {
@@ -494,7 +500,8 @@ static int release_orphan_inode(e2fsck_t ctx, ext2_ino_t *ino, char *block_buf)
 		return 1;
 
 	if (!inode.i_links_count) {
-		if (ctx->qctx)
+		if (ctx->qctx &&
+		    e2fsck_inode_counts_for_quota(fs, *ino, EXT2_INODE(&inode)))
 			quota_data_inodes(ctx->qctx, &inode, *ino, -1);
 		ext2fs_inode_alloc_stats2(fs, *ino, -1,
 					  LINUX_S_ISDIR(inode.i_mode));
