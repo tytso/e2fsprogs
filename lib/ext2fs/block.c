@@ -318,6 +318,37 @@ static int block_iterate_tind(blk_t *tind_block, blk_t ref_block,
 	return ret;
 }
 
+/*
+ * Invoke the iterator callback for an interior/index extent-tree block
+ * (blockcnt == -1).  Checks the per-call (r & BLOCK_CHANGED) flag rather than
+ * the cumulative *ret mask, enforces BLOCK_FLAG_READ_ONLY, and updates the
+ * on-disk index entry via ext2fs_extent_replace() only when this callback
+ * modified *blocknr.  Returns non-zero if iteration must stop (error or
+ * BLOCK_ABORT).
+ */
+static int visit_extent_nonleaf(struct block_context *ctx,
+				ext2_extent_handle_t handle,
+				struct ext2fs_extent *node, int *ret)
+{
+	blk64_t	blk = node->e_pblk;
+	int	r;
+
+	r = (*ctx->func)(ctx->fs, &blk, -1, 0, 0, ctx->priv_data);
+	*ret |= r;
+	if ((ctx->flags & BLOCK_FLAG_READ_ONLY) && (r & BLOCK_CHANGED)) {
+		ctx->errcode = EXT2_ET_RO_BLOCK_ITERATE;
+		*ret |= BLOCK_ABORT | BLOCK_ERROR;
+		return 1;
+	}
+	if (r & BLOCK_CHANGED) {
+		node->e_pblk = blk;
+		ctx->errcode = ext2fs_extent_replace(handle, 0, node);
+		if (ctx->errcode)
+			return 1;
+	}
+	return (*ret & BLOCK_ABORT) ? 1 : 0;
+}
+
 errcode_t ext2fs_block_iterate3(ext2_filsys fs,
 				ext2_ino_t ino,
 				int	flags,
@@ -450,16 +481,8 @@ errcode_t ext2fs_block_iterate3(ext2_filsys fs,
 				    ((extent.e_flags &
 				      EXT2_EXTENT_FLAGS_SECOND_VISIT) &&
 				     (ctx.flags & BLOCK_FLAG_DEPTH_TRAVERSE))) {
-					ret |= (*ctx.func)(fs, &blk,
-							   -1, 0, 0, priv_data);
-					if (ret & BLOCK_CHANGED) {
-						extent.e_pblk = blk;
-						ctx.errcode =
-				ext2fs_extent_replace(handle, 0, &extent);
-						if (ctx.errcode)
-							break;
-					}
-					if (ret & BLOCK_ABORT)
+					if (visit_extent_nonleaf(&ctx, handle,
+								 &extent, &ret))
 						break;
 				}
 				continue;

@@ -1462,6 +1462,202 @@ static void test_extent_iteration(void)
 }
 
 /*
+ * Helper: build a depth-1 extent tree with 2 or 3 leaf blocks using explicit
+ * ext2fs_extent_node_split() calls.  Each leaf gets 4 single-block extents
+ * spaced by 2 logical blocks starting at pblk_base.
+ */
+static void build_depth1_multi_leaf(ext2_filsys fs, ext2_ino_t ino,
+				    int num_leaves, blk64_t pblk_base,
+				    blk64_t *leaf_blks)
+{
+	struct ext2_inode	inode;
+	ext2_extent_handle_t	handle = NULL;
+	struct ext2fs_extent	extent;
+	errcode_t		retval;
+	int			l, i;
+	blk64_t			lblk = 0;
+
+	memset(&inode, 0, sizeof(inode));
+	inode.i_mode = LINUX_S_IFREG | 0644;
+	inode.i_size = 64 * fs->blocksize;
+	retval = ext2fs_write_inode(fs, ino, &inode);
+	check_err("d1_write_inode", retval, 0);
+
+	retval = ext2fs_extent_open(fs, ino, &handle);
+	check_err("d1_extent_open", retval, 0);
+
+	for (i = 0; i < 4; i++) {
+		memset(&extent, 0, sizeof(extent));
+		extent.e_lblk = lblk;
+		extent.e_len = 1;
+		extent.e_pblk = pblk_base + lblk;
+		extent.e_flags = EXT2_EXTENT_FLAGS_LEAF;
+		ext2fs_mark_block_bitmap2(fs->block_map, extent.e_pblk);
+		retval = ext2fs_extent_insert(handle,
+					      EXT2_EXTENT_INSERT_AFTER,
+					      &extent);
+		check_err("d1_insert_init", retval, 0);
+		lblk += 2;
+	}
+
+	/* Split root -> depth 1 (1 leaf holding 4 extents) */
+	retval = ext2fs_extent_node_split(handle);
+	check_err("d1_split_root", retval, 0);
+
+	for (l = 1; l < num_leaves; l++) {
+		/* Position at last leaf entry and append 4 more, then split */
+		retval = ext2fs_extent_get(handle, EXT2_EXTENT_LAST_LEAF,
+					   &extent);
+		check_err("d1_last_leaf", retval, 0);
+		for (i = 0; i < 4; i++) {
+			memset(&extent, 0, sizeof(extent));
+			extent.e_lblk = lblk;
+			extent.e_len = 1;
+			extent.e_pblk = pblk_base + lblk;
+			extent.e_flags = EXT2_EXTENT_FLAGS_LEAF;
+			ext2fs_mark_block_bitmap2(fs->block_map, extent.e_pblk);
+			retval = ext2fs_extent_insert(handle,
+						      EXT2_EXTENT_INSERT_AFTER,
+						      &extent);
+			check_err("d1_insert_more", retval, 0);
+			lblk += 2;
+		}
+		retval = ext2fs_extent_node_split(handle);
+		check_err("d1_split_leaf", retval, 0);
+	}
+
+	/* Record leaf block numbers from root */
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_ROOT, &extent);
+	check_err("d1_get_root", retval, 0);
+	for (l = 0; l < num_leaves; l++) {
+		leaf_blks[l] = extent.e_pblk;
+		if (l + 1 < num_leaves) {
+			retval = ext2fs_extent_get(handle,
+						   EXT2_EXTENT_NEXT_SIB,
+						   &extent);
+			check_err("d1_next_sib", retval, 0);
+		}
+	}
+
+	ext2fs_extent_free(handle);
+}
+
+struct nonleaf_iso_ctx {
+	blk64_t	target_leaf;
+	blk64_t	remap_pblk;
+	int	abort_on_target;
+	int	saw_target;
+};
+
+static int nonleaf_iso_cb(ext2_filsys fs EXT2FS_ATTR((unused)),
+			  blk64_t *blocknr, e2_blkcnt_t blockcnt,
+			  blk64_t ref_blk EXT2FS_ATTR((unused)),
+			  int ref_offset EXT2FS_ATTR((unused)),
+			  void *priv_data)
+{
+	struct nonleaf_iso_ctx *ctx = (struct nonleaf_iso_ctx *) priv_data;
+
+	if (blockcnt == 0) {
+		*blocknr = ctx->remap_pblk;
+		return BLOCK_CHANGED;
+	}
+	if (blockcnt == BLOCK_COUNT_IND && *blocknr == ctx->target_leaf) {
+		ctx->saw_target++;
+		/* Scribble bogus pblk WITHOUT returning BLOCK_CHANGED */
+		*blocknr = 999999;
+		return ctx->abort_on_target ? BLOCK_ABORT : 0;
+	}
+	return 0;
+}
+
+/*
+ * 6g+: Extent tree mutation edge cases in ext2fs_block_iterate3()
+ */
+static void test_extent_mutation_edge_cases(void)
+{
+	ext2_filsys		fs = NULL;
+	ext2_extent_handle_t	handle = NULL;
+	struct ext2fs_extent	extent;
+	struct iter_log		log;
+	struct nonleaf_iso_ctx	iso_ctx;
+	blk64_t			leaves[4];
+	errcode_t		retval;
+
+	setup_fs(&fs, 1024, 64, EXT2_OS_LINUX);
+
+	/*
+	 * 6g: Cumulative ret & BLOCK_CHANGED must NOT trigger
+	 * ext2fs_extent_replace() on subsequent non-leaf visits when the
+	 * non-leaf callback returns 0 or BLOCK_ABORT, and BLOCK_FLAG_READ_ONLY
+	 * must reject BLOCK_CHANGED on non-leaf nodes.
+	 */
+	build_depth1_multi_leaf(fs, 12, 2, 300, leaves);
+
+	memset(&iso_ctx, 0, sizeof(iso_ctx));
+	iso_ctx.target_leaf = leaves[1];
+	iso_ctx.remap_pblk = 350;
+	iso_ctx.abort_on_target = 0;
+	retval = ext2fs_block_iterate3(fs, 12, 0, NULL, nonleaf_iso_cb,
+				       &iso_ctx);
+	check_err("6g_nonleaf_no_change_iter", retval, 0);
+	if (iso_ctx.saw_target != 1) {
+		printf("FAIL [6g_nonleaf_no_change]: saw_target=%d, expected 1\n",
+		       iso_ctx.saw_target);
+		test_fail++;
+	}
+	retval = ext2fs_extent_open(fs, 12, &handle);
+	check_err("6g_open_check_1", retval, 0);
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_ROOT, &extent);
+	check_err("6g_root_1", retval, 0);
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_NEXT_SIB, &extent);
+	check_err("6g_sib_1", retval, 0);
+	if (extent.e_pblk != leaves[1]) {
+		printf("FAIL [6g_nonleaf_no_change]: leaf1 pblk=%llu, "
+		       "expected %llu\n",
+		       (unsigned long long) extent.e_pblk,
+		       (unsigned long long) leaves[1]);
+		test_fail++;
+	}
+	ext2fs_extent_free(handle);
+
+	/* Same test with BLOCK_ABORT (without BLOCK_CHANGED) on leaf1 */
+	memset(&iso_ctx, 0, sizeof(iso_ctx));
+	iso_ctx.target_leaf = leaves[1];
+	iso_ctx.remap_pblk = 351;
+	iso_ctx.abort_on_target = 1;
+	retval = ext2fs_block_iterate3(fs, 12, 0, NULL, nonleaf_iso_cb,
+				       &iso_ctx);
+	check_err("6g_nonleaf_abort_iter", retval, 0);
+	retval = ext2fs_extent_open(fs, 12, &handle);
+	check_err("6g_open_check_2", retval, 0);
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_ROOT, &extent);
+	check_err("6g_root_2", retval, 0);
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_NEXT_SIB, &extent);
+	check_err("6g_sib_2", retval, 0);
+	if (extent.e_pblk != leaves[1]) {
+		printf("FAIL [6g_nonleaf_abort]: leaf1 pblk=%llu, "
+		       "expected %llu\n",
+		       (unsigned long long) extent.e_pblk,
+		       (unsigned long long) leaves[1]);
+		test_fail++;
+	}
+	ext2fs_extent_free(handle);
+
+	/* BLOCK_FLAG_READ_ONLY + BLOCK_CHANGED on interior node */
+	reset_log(&log);
+	log.has_change_at = 1;
+	log.change_at_bcount = BLOCK_COUNT_IND;
+	log.new_blk_val = 999;
+	retval = ext2fs_block_iterate3(fs, 12, BLOCK_FLAG_READ_ONLY, NULL,
+				       record_iter_cb, &log);
+	check_err("6g_ro_violation_interior", retval,
+		  EXT2_ET_RO_BLOCK_ITERATE);
+
+	teardown_fs(&fs);
+	printf("test_extent_mutation_edge_cases: completed\n");
+}
+
+/*
  * 7. Legacy wrappers: ext2fs_block_iterate2 and ext2fs_block_iterate
  */
 static int iter2_cb(ext2_filsys fs EXT2FS_ATTR((unused)),
@@ -1597,6 +1793,7 @@ int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 	test_indirect_mutation_and_append();
 	test_indirect_errors();
 	test_extent_iteration();
+	test_extent_mutation_edge_cases();
 	test_legacy_wrappers();
 
 	if (test_fail == 0)
