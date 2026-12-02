@@ -11,10 +11,15 @@ CMD_FILE=$test_name.cmd.tmp
 # 350 alternating 1-block extents exceed 4 * 84 = 336 (depth 2 on 1K blocks).
 # 260 alternating 1-block extents span 4 leaves at depth 1; truncating to
 # keep 90 extents empties both a middle leaf (leaf 3) and the last leaf.
+# 100 alternating 1-block extents span 2 leaves at depth 1; truncating to 0
+# exercises the depth-1 full-tree truncation path.
+# depth2_mid builds 450 alternating extents (depth 2) and truncates to
+# 688 * 1024 + 500 = 705012 (keeping 345 > 336 extents so the tree stays
+# depth 2), freeing trailing leaves while zeroing the partial tail block.
 dd if=/dev/zero bs=1k count=700 2>/dev/null | tr '\0' 'a' > $TEST_DATA
 
 touch $TMPFILE
-$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O quota,^has_journal $TMPFILE 3M > /dev/null 2>&1
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O quota,^has_journal $TMPFILE 5M > /dev/null 2>&1
 
 {
 	echo "write $TEST_DATA depth2_zero"
@@ -23,6 +28,28 @@ $MKE2FS -Fq -t ext4 -o Linux -b 1024 -O quota,^has_journal $TMPFILE 3M > /dev/nu
 	while [ $i -lt 350 ]; do
 		blk=$((i * 2 + 1))
 		echo "punch depth2_zero $blk $blk"
+		i=$((i + 1))
+	done
+	echo "write $TEST_DATA depth2_unlink"
+	echo "set_inode_field depth2_unlink mode 0100644"
+	i=0
+	while [ $i -lt 350 ]; do
+		blk=$((i * 2 + 1))
+		echo "punch depth2_unlink $blk $blk"
+		i=$((i + 1))
+	done
+	echo "quit"
+} > $CMD_FILE
+$DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
+
+dd if=/dev/zero bs=1k count=900 2>/dev/null | tr '\0' 'd' > $TEST_DATA
+{
+	echo "write $TEST_DATA depth2_mid"
+	echo "set_inode_field depth2_mid mode 0100644"
+	i=0
+	while [ $i -lt 450 ]; do
+		blk=$((i * 2 + 1))
+		echo "punch depth2_mid $blk $blk"
 		i=$((i + 1))
 	done
 	echo "quit"
@@ -43,13 +70,34 @@ dd if=/dev/zero bs=1k count=520 2>/dev/null | tr '\0' 'b' > $TEST_DATA
 } > $CMD_FILE
 $DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
 
+dd if=/dev/zero bs=1k count=200 2>/dev/null | tr '\0' 'c' > $TEST_DATA
+{
+	echo "write $TEST_DATA depth1_zero"
+	echo "set_inode_field depth1_zero mode 0100644"
+	i=0
+	while [ $i -lt 100 ]; do
+		blk=$((i * 2 + 1))
+		echo "punch depth1_zero $blk $blk"
+		i=$((i + 1))
+	done
+	echo "quit"
+} > $CMD_FILE
+$DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
+
 $FSCK -fy $TMPFILE > /dev/null 2>&1
 
 $DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
 set_inode_field depth2_zero size 0
 set_inode_field depth2_zero dtime 13
+set_inode_field depth2_unlink links_count 0
+set_inode_field depth2_unlink dtime 14
+unlink depth2_unlink
+set_inode_field depth2_mid size 705012
+set_inode_field depth2_mid dtime 15
 set_inode_field depth1_mid size 184320
-set_inode_field depth1_mid dtime 0
+set_inode_field depth1_mid dtime 16
+set_inode_field depth1_zero size 0
+set_inode_field depth1_zero dtime 0
 set_super_value last_orphan 12
 quit
 EOF

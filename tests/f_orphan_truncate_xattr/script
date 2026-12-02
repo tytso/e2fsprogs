@@ -41,6 +41,38 @@ $FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
 status=$?
 echo "Exit status is $status" >> $OUT.new
 
+echo "=== bigalloc + quota ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O bigalloc,quota,^has_journal -C 4096 $TMPFILE 1M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $TEST_DATA trunc_ea
+set_inode_field trunc_ea mode 0100644
+ea_set -f $EA_VAL trunc_ea user.big
+write $TEST_DATA unlink_ea
+set_inode_field unlink_ea mode 0100644
+ea_set -f $EA_VAL unlink_ea user.big
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field trunc_ea size 1024
+set_inode_field trunc_ea dtime 13
+set_inode_field unlink_ea links_count 0
+set_inode_field unlink_ea dtime 0
+unlink unlink_ea
+set_super_value last_orphan 12
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+echo "=== xattrs on bigalloc trunc_ea ===" >> $OUT.new
+$DEBUGFS -R "ea_list trunc_ea" $TMPFILE >> $OUT.new 2>&1
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
 sed -f $cmd_dir/filter.sed $OUT.new > $OUT
 rm -f $TMPFILE $TEST_DATA $EA_VAL $OUT.new
 
