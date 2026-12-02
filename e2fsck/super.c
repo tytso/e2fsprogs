@@ -289,9 +289,10 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 		pb.truncate_block = 0;
 	}
 	pb.truncated_blocks = 0;
-	if (pb.truncating && (inode->i_flags & EXT4_EXTENTS_FL)) {
+	if (pb.truncating && (inode->i_flags & EXT4_EXTENTS_FL) &&
+	    !(inode->i_flags & EXT4_INLINE_DATA_FL)) {
 		blk64_t	before = ext2fs_free_blocks_count(fs->super);
-		blk64_t	freed;
+		blk64_t	after, freed;
 
 		retval = e2fsck_allocate_block_bitmap(fs,
 				_("orphan block map"), EXT2FS_BMAP64_RBTREE,
@@ -320,7 +321,8 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 
 		retval = ext2fs_punch(fs, ino, EXT2_INODE(inode), block_buf,
 				      (blk64_t) pb.truncate_block, ~0ULL);
-		freed = ext2fs_free_blocks_count(fs->super) - before;
+		after = ext2fs_free_blocks_count(fs->super);
+		freed = (after > before) ? (after - before) : 0;
 		ctx->free_blocks += freed;
 		if (freed && counts_for_quota)
 			quota_data_sub(ctx->qctx, inode, ino,
