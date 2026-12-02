@@ -1462,6 +1462,71 @@ static void test_extent_iteration(void)
 }
 
 /*
+ * Verify that every interior index entry's ei_block matches the first
+ * logical block of its child node.
+ */
+static void check_extent_tree_consistency(const char *tag, ext2_filsys fs,
+					  ext2_ino_t ino)
+{
+	ext2_extent_handle_t	handle = NULL;
+	struct ext2fs_extent	extent;
+	blk64_t			expected_lblk[8];
+	int			has_expected[8];
+	int			depth = 0;
+	errcode_t		retval;
+
+	memset(has_expected, 0, sizeof(has_expected));
+	retval = ext2fs_extent_open(fs, ino, &handle);
+	check_err(tag, retval, 0);
+	if (retval)
+		return;
+
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_ROOT, &extent);
+	while (retval == 0) {
+		if (!(extent.e_flags & EXT2_EXTENT_FLAGS_LEAF)) {
+			if (!(extent.e_flags & EXT2_EXTENT_FLAGS_SECOND_VISIT)) {
+				if (depth > 0 && has_expected[depth - 1]) {
+					if (extent.e_lblk !=
+					    expected_lblk[depth - 1]) {
+						printf("FAIL [%s]: index lblk "
+						       "%llu != parent %llu\n",
+						       tag,
+						       (unsigned long long) extent.e_lblk,
+						       (unsigned long long) expected_lblk[depth - 1]);
+						test_fail++;
+					}
+					has_expected[depth - 1] = 0;
+				}
+				if (depth < 8) {
+					expected_lblk[depth] = extent.e_lblk;
+					has_expected[depth] = 1;
+				}
+				depth++;
+			} else if (depth > 0) {
+				depth--;
+			}
+		} else {
+			if (depth > 0 && has_expected[depth - 1]) {
+				if (extent.e_lblk !=
+				    expected_lblk[depth - 1]) {
+					printf("FAIL [%s]: leaf lblk %llu != "
+					       "parent %llu\n",
+					       tag,
+					       (unsigned long long) extent.e_lblk,
+					       (unsigned long long) expected_lblk[depth - 1]);
+					test_fail++;
+				}
+				has_expected[depth - 1] = 0;
+			}
+		}
+		retval = ext2fs_extent_get(handle, EXT2_EXTENT_NEXT, &extent);
+	}
+	if (retval != EXT2_ET_EXTENT_NO_NEXT)
+		check_err(tag, retval, EXT2_ET_EXTENT_NO_NEXT);
+	ext2fs_extent_free(handle);
+}
+
+/*
  * Helper: build a depth-1 extent tree with 2 or 3 leaf blocks using explicit
  * ext2fs_extent_node_split() calls.  Each leaf gets 4 single-block extents
  * spaced by 2 logical blocks starting at pblk_base.
@@ -1542,6 +1607,65 @@ static void build_depth1_multi_leaf(ext2_filsys fs, ext2_ino_t ino,
 	ext2fs_extent_free(handle);
 }
 
+/*
+ * Helper: build a depth-2 tree with 2 level-1 interior blocks (P0, P1),
+ * each owning 2 leaf blocks (L0, L1 under P0; L2, L3 under P1).
+ * Extents are single-block alternating lblks 0, 2, ..., 30 (4 per leaf).
+ */
+static void build_depth2_two_branch(ext2_filsys fs, ext2_ino_t ino,
+				    blk64_t pblk_base, blk64_t l1_blks[2],
+				    blk64_t leaf_blks[4])
+{
+	blk64_t			tmp_leaves[4];
+	ext2_extent_handle_t	handle = NULL;
+	struct ext2fs_extent	extent;
+	errcode_t		retval;
+
+	/* First build a 4-leaf depth-1 tree (16 extents, lblks 0..30) */
+	build_depth1_multi_leaf(fs, ino, 4, pblk_base, tmp_leaves);
+
+	/* Split root (level 0) -> depth 2 with 1 level-1 block having 4 leaves */
+	retval = ext2fs_extent_open(fs, ino, &handle);
+	check_err("d2_extent_open", retval, 0);
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_ROOT, &extent);
+	check_err("d2_root", retval, 0);
+	retval = ext2fs_extent_node_split(handle);
+	check_err("d2_split_root", retval, 0);
+
+	/*
+	 * ext2fs_extent_node_split() restores the handle to orig_height (1),
+	 * which is now level 1 (P0 holding 4 leaf pointers).  Split P0 into
+	 * P0 (L0, L1) and P1 (L2, L3).
+	 */
+	retval = ext2fs_extent_node_split(handle);
+	check_err("d2_split_l1", retval, 0);
+
+	/* Record P0, P1 and L0..L3 */
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_ROOT, &extent);
+	check_err("d2_rec_p0", retval, 0);
+	l1_blks[0] = extent.e_pblk;
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_DOWN, &extent);
+	check_err("d2_rec_l0", retval, 0);
+	leaf_blks[0] = extent.e_pblk;
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_NEXT_SIB, &extent);
+	check_err("d2_rec_l1", retval, 0);
+	leaf_blks[1] = extent.e_pblk;
+
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_UP, &extent);
+	check_err("d2_up_p0", retval, 0);
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_NEXT_SIB, &extent);
+	check_err("d2_rec_p1", retval, 0);
+	l1_blks[1] = extent.e_pblk;
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_DOWN, &extent);
+	check_err("d2_rec_l2", retval, 0);
+	leaf_blks[2] = extent.e_pblk;
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_NEXT_SIB, &extent);
+	check_err("d2_rec_l3", retval, 0);
+	leaf_blks[3] = extent.e_pblk;
+
+	ext2fs_extent_free(handle);
+}
+
 struct nonleaf_iso_ctx {
 	blk64_t	target_leaf;
 	blk64_t	remap_pblk;
@@ -1570,8 +1694,111 @@ static int nonleaf_iso_cb(ext2_filsys fs EXT2FS_ATTR((unused)),
 	return 0;
 }
 
+struct unmap_iter_ctx {
+	e2_blkcnt_t	unmap_start;
+	e2_blkcnt_t	unmap_end;	/* inclusive */
+	int		freed_meta_visits;
+	int		data_visits;
+	e2_blkcnt_t	last_data_bcount;
+	int		out_of_order;
+	blk64_t		meta_blks[32];
+	int		meta_count;
+};
+
+static int unmap_extent_cb(ext2_filsys fs, blk64_t *blocknr,
+			   e2_blkcnt_t blockcnt,
+			   blk64_t ref_blk EXT2FS_ATTR((unused)),
+			   int ref_offset EXT2FS_ATTR((unused)),
+			   void *priv_data)
+{
+	struct unmap_iter_ctx *uctx = (struct unmap_iter_ctx *) priv_data;
+
+	if (blockcnt < 0) {
+		if (!ext2fs_test_block_bitmap2(fs->block_map, *blocknr))
+			uctx->freed_meta_visits++;
+		if (uctx->meta_count < 32)
+			uctx->meta_blks[uctx->meta_count] = *blocknr;
+		uctx->meta_count++;
+		return 0;
+	}
+
+	if (uctx->data_visits > 0 && blockcnt <= uctx->last_data_bcount)
+		uctx->out_of_order++;
+	uctx->last_data_bcount = blockcnt;
+	uctx->data_visits++;
+	if (uctx->data_visits > 100)
+		return BLOCK_ABORT;
+
+	if (blockcnt >= uctx->unmap_start && blockcnt <= uctx->unmap_end) {
+		*blocknr = 0;
+		return BLOCK_CHANGED;
+	}
+	return 0;
+}
+
+static void check_meta_visits(const char *tag,
+			      const struct unmap_iter_ctx *uctx,
+			      const blk64_t *exp_blks, int exp_count)
+{
+	int i;
+
+	if (uctx->meta_count != exp_count) {
+		printf("FAIL [%s]: meta visit count %d, expected %d\n",
+		       tag, uctx->meta_count, exp_count);
+		test_fail++;
+		return;
+	}
+	for (i = 0; i < exp_count; i++) {
+		if (uctx->meta_blks[i] != exp_blks[i]) {
+			printf("FAIL [%s] meta[%d]: got %llu, expected %llu\n",
+			       tag, i,
+			       (unsigned long long) uctx->meta_blks[i],
+			       (unsigned long long) exp_blks[i]);
+			test_fail++;
+			return;
+		}
+	}
+}
+
+struct merge_remap_ctx {
+	e2_blkcnt_t	target_bcount;
+	blk64_t		new_pblk;
+	struct iter_log	log;
+	int		freed_meta_visits;
+	blk64_t		meta_blks[16];
+	int		meta_count;
+};
+
+static int merge_remap_cb(ext2_filsys fs, blk64_t *blocknr,
+			  e2_blkcnt_t blockcnt,
+			  blk64_t ref_blk, int ref_offset, void *priv_data)
+{
+	struct merge_remap_ctx *mctx = (struct merge_remap_ctx *) priv_data;
+
+	if (blockcnt < 0) {
+		if (!ext2fs_test_block_bitmap2(fs->block_map, *blocknr))
+			mctx->freed_meta_visits++;
+		if (mctx->meta_count < 16)
+			mctx->meta_blks[mctx->meta_count] = *blocknr;
+		mctx->meta_count++;
+		return 0;
+	}
+	if (mctx->log.count < MAX_ITER_ENTRIES) {
+		mctx->log.entries[mctx->log.count].blk = *blocknr;
+		mctx->log.entries[mctx->log.count].bcount = blockcnt;
+		mctx->log.entries[mctx->log.count].ref_blk = ref_blk;
+		mctx->log.entries[mctx->log.count].ref_offset = ref_offset;
+	}
+	mctx->log.count++;
+	if (blockcnt == mctx->target_bcount) {
+		*blocknr = mctx->new_pblk;
+		return BLOCK_CHANGED;
+	}
+	return 0;
+}
+
 /*
- * 6g+: Extent tree mutation edge cases in ext2fs_block_iterate3()
+ * 6g-6m: Extent tree mutation edge cases in ext2fs_block_iterate3()
  */
 static void test_extent_mutation_edge_cases(void)
 {
@@ -1579,9 +1806,12 @@ static void test_extent_mutation_edge_cases(void)
 	struct ext2_inode	inode;
 	ext2_extent_handle_t	handle = NULL;
 	struct ext2fs_extent	extent;
+	struct ext2_extent_info	info;
 	struct iter_log		log;
 	struct nonleaf_iso_ctx	iso_ctx;
-	blk64_t			leaves[4];
+	struct unmap_iter_ctx	uctx;
+	struct merge_remap_ctx	mctx;
+	blk64_t			leaves[4], l1_blks[2], pblk;
 	errcode_t		retval;
 
 	setup_fs(&fs, 1024, 64, EXT2_OS_LINUX);
@@ -1698,6 +1928,435 @@ static void test_extent_mutation_edge_cases(void)
 		};
 
 		check_iter_log("6h_mid_resume_cb", &log, exp_mid_resume, 5);
+	}
+
+	/*
+	 * 6i(i): Unmap ALL blocks of a 2-leaf depth-1 tree in DEPTH_TRAVERSE
+	 * with i_size == 0 (truncated-orphan b/575786836 silent-corruption
+	 * pattern).
+	 */
+	build_depth1_multi_leaf(fs, 14, 2, 400, leaves);
+	check_err("6i1_read_ino", ext2fs_read_inode(fs, 14, &inode), 0);
+	inode.i_size = 0;
+	check_err("6i1_zero_size", ext2fs_write_inode(fs, 14, &inode), 0);
+	memset(&uctx, 0, sizeof(uctx));
+	uctx.unmap_start = 0;
+	uctx.unmap_end = 100;
+	retval = ext2fs_block_iterate3(fs, 14, BLOCK_FLAG_DEPTH_TRAVERSE,
+				       NULL, unmap_extent_cb, &uctx);
+	check_err("6i1_unmap_all_d1", retval, 0);
+	if (uctx.freed_meta_visits != 0 || uctx.meta_count != 0 ||
+	    uctx.data_visits != 8 || uctx.out_of_order != 0) {
+		printf("FAIL [6i1_unmap_all_d1]: freed_meta=%d meta=%d "
+		       "data=%d ooo=%d\n",
+		       uctx.freed_meta_visits, uctx.meta_count,
+		       uctx.data_visits, uctx.out_of_order);
+		test_fail++;
+	}
+	if (ext2fs_test_block_bitmap2(fs->block_map, leaves[0]) ||
+	    ext2fs_test_block_bitmap2(fs->block_map, leaves[1])) {
+		printf("FAIL [6i1_unmap_all_d1]: leaf blocks still marked "
+		       "allocated in block_map\n");
+		test_fail++;
+	}
+	retval = ext2fs_extent_open(fs, 14, &handle);
+	check_err("6i1_open", retval, 0);
+	retval = ext2fs_extent_get_info(handle, &info);
+	check_err("6i1_info", retval, 0);
+	if (info.max_depth != 0 || info.num_entries != 0) {
+		printf("FAIL [6i1_unmap_all_d1]: tree not empty "
+		       "(depth=%d entries=%d)\n",
+		       info.max_depth, info.num_entries);
+		test_fail++;
+	}
+	ext2fs_extent_free(handle);
+
+	/*
+	 * 6i(ii): 3-leaf depth-1 tree (L0, L1, L2): keep L0 (0..6), unmap all
+	 * of L1 (8..14), keep L2 (16..22).  L0 must NOT be double-visited on
+	 * SECOND_VISIT, L1 must get 0 visits, L2 must get 1 visit.
+	 */
+	build_depth1_multi_leaf(fs, 15, 3, 450, leaves);
+	memset(&uctx, 0, sizeof(uctx));
+	uctx.unmap_start = 8;
+	uctx.unmap_end = 14;
+	retval = ext2fs_block_iterate3(fs, 15, BLOCK_FLAG_DEPTH_TRAVERSE,
+				       NULL, unmap_extent_cb, &uctx);
+	check_err("6i2_unmap_mid_leaf", retval, 0);
+	{
+		blk64_t exp_meta[2];
+
+		exp_meta[0] = leaves[0];
+		exp_meta[1] = leaves[2];
+		check_meta_visits("6i2_meta", &uctx, exp_meta, 2);
+	}
+	if (uctx.freed_meta_visits != 0 || uctx.data_visits != 12 ||
+	    uctx.out_of_order != 0) {
+		printf("FAIL [6i2_unmap_mid_leaf]: freed_meta=%d data=%d "
+		       "ooo=%d\n",
+		       uctx.freed_meta_visits, uctx.data_visits,
+		       uctx.out_of_order);
+		test_fail++;
+	}
+	check_extent_tree_consistency("6i2_consistency", fs, 15);
+
+	/*
+	 * 6i(iii): 2-leaf depth-1 tree (L0, L1): keep L0 (0..6), unmap all of
+	 * L1 (8..14, final leaf to EOF).  Must terminate without re-visiting L0.
+	 */
+	build_depth1_multi_leaf(fs, 16, 2, 500, leaves);
+	memset(&uctx, 0, sizeof(uctx));
+	uctx.unmap_start = 8;
+	uctx.unmap_end = 14;
+	retval = ext2fs_block_iterate3(fs, 16, BLOCK_FLAG_DEPTH_TRAVERSE,
+				       NULL, unmap_extent_cb, &uctx);
+	check_err("6i3_unmap_last_leaf", retval, 0);
+	check_meta_visits("6i3_meta", &uctx, &leaves[0], 1);
+	if (uctx.freed_meta_visits != 0 || uctx.data_visits != 8 ||
+	    uctx.out_of_order != 0) {
+		printf("FAIL [6i3_unmap_last_leaf]: freed_meta=%d data=%d "
+		       "ooo=%d\n",
+		       uctx.freed_meta_visits, uctx.data_visits,
+		       uctx.out_of_order);
+		test_fail++;
+	}
+	check_extent_tree_consistency("6i3_consistency", fs, 16);
+
+	/*
+	 * 6j(i): depth-2 2-branch tree ({P0->{L0,L1}, P1->{L2,L3}}): unmap all
+	 * blocks in DEPTH_TRAVERSE with i_size == 0 (b/575579270 pattern).
+	 */
+	build_depth2_two_branch(fs, 17, 550, l1_blks, leaves);
+	check_err("6j1_read_ino", ext2fs_read_inode(fs, 17, &inode), 0);
+	inode.i_size = 0;
+	check_err("6j1_zero_size", ext2fs_write_inode(fs, 17, &inode), 0);
+	memset(&uctx, 0, sizeof(uctx));
+	uctx.unmap_start = 0;
+	uctx.unmap_end = 100;
+	retval = ext2fs_block_iterate3(fs, 17, BLOCK_FLAG_DEPTH_TRAVERSE,
+				       NULL, unmap_extent_cb, &uctx);
+	check_err("6j1_d2_unmap_all", retval, 0);
+	if (uctx.freed_meta_visits != 0 || uctx.meta_count != 0 ||
+	    uctx.data_visits != 16 || uctx.out_of_order != 0) {
+		printf("FAIL [6j1_d2_unmap_all]: freed_meta=%d meta=%d "
+		       "data=%d ooo=%d\n",
+		       uctx.freed_meta_visits, uctx.meta_count,
+		       uctx.data_visits, uctx.out_of_order);
+		test_fail++;
+	}
+	if (ext2fs_test_block_bitmap2(fs->block_map, l1_blks[0]) ||
+	    ext2fs_test_block_bitmap2(fs->block_map, l1_blks[1])) {
+		printf("FAIL [6j1_d2_unmap_all]: interior blocks still "
+		       "allocated\n");
+		test_fail++;
+	}
+
+	/*
+	 * 6j(ii): depth-2 2-branch tree in DEPTH_TRAVERSE: keep L0 (0..6),
+	 * unmap all of L1 (8..14), keep L2..L3 (16..30).  L1 is freed, while
+	 * surviving P0 MUST still receive its SECOND_VISIT right before L2.
+	 */
+	build_depth2_two_branch(fs, 18, 600, l1_blks, leaves);
+	memset(&uctx, 0, sizeof(uctx));
+	uctx.unmap_start = 8;
+	uctx.unmap_end = 14;
+	retval = ext2fs_block_iterate3(fs, 18, BLOCK_FLAG_DEPTH_TRAVERSE,
+				       NULL, unmap_extent_cb, &uctx);
+	check_err("6j2_d2_unmap_l1", retval, 0);
+	{
+		blk64_t exp_meta[5];
+
+		exp_meta[0] = leaves[0];
+		exp_meta[1] = l1_blks[0];
+		exp_meta[2] = leaves[2];
+		exp_meta[3] = leaves[3];
+		exp_meta[4] = l1_blks[1];
+		check_meta_visits("6j2_meta", &uctx, exp_meta, 5);
+	}
+	if (uctx.freed_meta_visits != 0 || uctx.data_visits != 16 ||
+	    uctx.out_of_order != 0) {
+		printf("FAIL [6j2_d2_unmap_l1]: freed_meta=%d data=%d ooo=%d\n",
+		       uctx.freed_meta_visits, uctx.data_visits,
+		       uctx.out_of_order);
+		test_fail++;
+	}
+	check_extent_tree_consistency("6j2_consistency", fs, 18);
+
+	/*
+	 * 6j(iii): depth-2 2-branch tree in PRE-ORDER (flags = 0): unmap all
+	 * of P0 (L0 + L1, lblks 0..14), keep P1 (L2 + L3, lblks 16..30).
+	 * After P0/L0/L1 are freed, P1, L2, and L3 must still receive their
+	 * pre-order visits.
+	 */
+	build_depth2_two_branch(fs, 19, 650, l1_blks, leaves);
+	memset(&uctx, 0, sizeof(uctx));
+	uctx.unmap_start = 0;
+	uctx.unmap_end = 14;
+	retval = ext2fs_block_iterate3(fs, 19, 0, NULL, unmap_extent_cb,
+				       &uctx);
+	check_err("6j3_d2_preorder_unmap_p0", retval, 0);
+	{
+		blk64_t exp_meta[6];
+
+		exp_meta[0] = l1_blks[0];
+		exp_meta[1] = leaves[0];
+		exp_meta[2] = leaves[1];
+		exp_meta[3] = l1_blks[1];
+		exp_meta[4] = leaves[2];
+		exp_meta[5] = leaves[3];
+		check_meta_visits("6j3_meta", &uctx, exp_meta, 6);
+	}
+	if (uctx.freed_meta_visits != 0 || uctx.data_visits != 16 ||
+	    uctx.out_of_order != 0) {
+		printf("FAIL [6j3_d2_preorder_unmap_p0]: freed_meta=%d "
+		       "data=%d ooo=%d\n",
+		       uctx.freed_meta_visits, uctx.data_visits,
+		       uctx.out_of_order);
+		test_fail++;
+	}
+	check_extent_tree_consistency("6j3_consistency", fs, 19);
+
+	/*
+	 * 6k(i): Mid-extent resume when remapping merges block 1 into the next
+	 * extent [2..4] -> [752..754] creating [1..4] -> [751..754].
+	 */
+	memset(&inode, 0, sizeof(inode));
+	inode.i_mode = LINUX_S_IFREG | 0644;
+	retval = ext2fs_write_inode(fs, 20, &inode);
+	check_err("6k1_write_inode", retval, 0);
+	retval = ext2fs_extent_open(fs, 20, &handle);
+	check_err("6k1_open", retval, 0);
+	memset(&extent, 0, sizeof(extent));
+	extent.e_lblk = 0;
+	extent.e_len = 2;
+	extent.e_pblk = 700;
+	extent.e_flags = EXT2_EXTENT_FLAGS_LEAF;
+	retval = ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				      &extent);
+	check_err("6k1_ins1", retval, 0);
+	extent.e_lblk = 2;
+	extent.e_len = 3;
+	extent.e_pblk = 752;
+	extent.e_flags = EXT2_EXTENT_FLAGS_LEAF;
+	retval = ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				      &extent);
+	check_err("6k1_ins2", retval, 0);
+	ext2fs_extent_free(handle);
+
+	memset(&mctx, 0, sizeof(mctx));
+	mctx.target_bcount = 1;
+	mctx.new_pblk = 751;
+	retval = ext2fs_block_iterate3(fs, 20, BLOCK_FLAG_DATA_ONLY, NULL,
+				       merge_remap_cb, &mctx);
+	check_err("6k1_merge_next", retval, 0);
+	{
+		static const struct iter_entry exp_merge_next[] = {
+			{ 700, 0, 0, 0 },
+			{ 701, 1, 0, 0 },
+			{ 752, 2, 0, 0 },
+			{ 753, 3, 0, 0 },
+			{ 754, 4, 0, 0 },
+		};
+
+		check_iter_log("6k1_merge_next_cb", &mctx.log,
+			       exp_merge_next, 5);
+	}
+
+	/*
+	 * 6k(ii): Remapping a sole extent in L1 merges it into L0's last
+	 * extent and frees L1 via ext2fs_extent_delete().  Verify L1 receives
+	 * no stale SECOND_VISIT and L0 is not double-visited.
+	 */
+	memset(&inode, 0, sizeof(inode));
+	inode.i_mode = LINUX_S_IFREG | 0644;
+	inode.i_size = 64 * fs->blocksize;
+	retval = ext2fs_write_inode(fs, 21, &inode);
+	check_err("6k2_write_inode", retval, 0);
+	retval = ext2fs_extent_open(fs, 21, &handle);
+	check_err("6k2_open", retval, 0);
+	memset(&extent, 0, sizeof(extent));
+	extent.e_flags = EXT2_EXTENT_FLAGS_LEAF;
+	extent.e_len = 1;
+	extent.e_lblk = 0;
+	extent.e_pblk = 800;
+	ext2fs_mark_block_bitmap2(fs->block_map, 800);
+	check_err("6k2_a0",
+		  ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				       &extent), 0);
+	extent.e_lblk = 2;
+	extent.e_pblk = 802;
+	ext2fs_mark_block_bitmap2(fs->block_map, 802);
+	check_err("6k2_a1",
+		  ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				       &extent), 0);
+	extent.e_lblk = 3;
+	extent.e_pblk = 850;
+	ext2fs_mark_block_bitmap2(fs->block_map, 850);
+	check_err("6k2_a2",
+		  ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				       &extent), 0);
+	/*
+	 * Split root -> L0 has [0, 2, 3] and handle stays at height 0 (in L0);
+	 * split L0 -> 3/2 = 1 entry copied to L1=[3].
+	 */
+	check_err("6k2_sr", ext2fs_extent_node_split(handle), 0);
+	check_err("6k2_sl", ext2fs_extent_node_split(handle), 0);
+	check_err("6k2_r0",
+		  ext2fs_extent_get(handle, EXT2_EXTENT_ROOT, &extent), 0);
+	leaves[0] = extent.e_pblk;
+	check_err("6k2_r1",
+		  ext2fs_extent_get(handle, EXT2_EXTENT_NEXT_SIB, &extent), 0);
+	leaves[1] = extent.e_pblk;
+	ext2fs_extent_free(handle);
+
+	memset(&mctx, 0, sizeof(mctx));
+	mctx.target_bcount = 3;
+	mctx.new_pblk = 803;
+	ext2fs_mark_block_bitmap2(fs->block_map, 803);
+	retval = ext2fs_block_iterate3(fs, 21, BLOCK_FLAG_DEPTH_TRAVERSE,
+				       NULL, merge_remap_cb, &mctx);
+	check_err("6k2_merge_prev_frees_leaf", retval, 0);
+	if (mctx.freed_meta_visits != 0 || mctx.meta_count != 1 ||
+	    mctx.meta_blks[0] != leaves[0] || mctx.log.count != 3) {
+		printf("FAIL [6k2_merge_prev_frees_leaf]: freed_meta=%d "
+		       "meta=%d data=%d\n",
+		       mctx.freed_meta_visits, mctx.meta_count,
+		       mctx.log.count);
+		test_fail++;
+	}
+	if (ext2fs_test_block_bitmap2(fs->block_map, leaves[1])) {
+		printf("FAIL [6k2_merge_prev_frees_leaf]: L1 not freed\n");
+		test_fail++;
+	}
+	pblk = 0;
+	check_err("6k2_bmap2_3",
+		  ext2fs_bmap2(fs, 21, NULL, NULL, 0, 3, NULL, &pblk), 0);
+	if (pblk != 803) {
+		printf("FAIL [6k2_bmap2_3]: got pblk=%llu, expected 803\n",
+		       (unsigned long long) pblk);
+		test_fail++;
+	}
+
+	/*
+	 * 6l: Root split (depth 0 -> depth 1) triggered by remapping the last
+	 * block of a full 4-entry root in DEPTH_TRAVERSE mode.  The newly
+	 * allocated leaf block must receive its SECOND_VISIT.
+	 */
+	memset(&inode, 0, sizeof(inode));
+	inode.i_mode = LINUX_S_IFREG | 0644;
+	retval = ext2fs_write_inode(fs, 22, &inode);
+	check_err("6l_write_inode", retval, 0);
+	retval = ext2fs_extent_open(fs, 22, &handle);
+	check_err("6l_open", retval, 0);
+	memset(&extent, 0, sizeof(extent));
+	extent.e_flags = EXT2_EXTENT_FLAGS_LEAF;
+	extent.e_len = 1;
+	extent.e_lblk = 0;
+	extent.e_pblk = 880;
+	check_err("6l_i0",
+		  ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				       &extent), 0);
+	extent.e_lblk = 2;
+	extent.e_pblk = 882;
+	check_err("6l_i1",
+		  ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				       &extent), 0);
+	extent.e_lblk = 4;
+	extent.e_pblk = 884;
+	check_err("6l_i2",
+		  ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				       &extent), 0);
+	extent.e_lblk = 6;
+	extent.e_len = 2;
+	extent.e_pblk = 886;
+	check_err("6l_i3",
+		  ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				       &extent), 0);
+	ext2fs_extent_free(handle);
+
+	memset(&mctx, 0, sizeof(mctx));
+	mctx.target_bcount = 7;
+	mctx.new_pblk = 950;
+	ext2fs_mark_block_bitmap2(fs->block_map, 950);
+	retval = ext2fs_block_iterate3(fs, 22, BLOCK_FLAG_DEPTH_TRAVERSE,
+				       NULL, merge_remap_cb, &mctx);
+	check_err("6l_split_root_iter", retval, 0);
+	retval = ext2fs_extent_open(fs, 22, &handle);
+	check_err("6l_open_check", retval, 0);
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_ROOT, &extent);
+	check_err("6l_root_check", retval, 0);
+	ext2fs_extent_free(handle);
+	if (mctx.freed_meta_visits != 0 || mctx.meta_count != 1 ||
+	    mctx.meta_blks[0] != extent.e_pblk || mctx.log.count != 5) {
+		printf("FAIL [6l_split_root_iter]: freed_meta=%d meta=%d "
+		       "got=%llu exp=%llu data=%d\n",
+		       mctx.freed_meta_visits, mctx.meta_count,
+		       (unsigned long long) (mctx.meta_count ?
+					     mctx.meta_blks[0] : 0),
+		       (unsigned long long) extent.e_pblk, mctx.log.count);
+		test_fail++;
+	}
+
+	/*
+	 * 6m: Mid-file root split (depth 0 -> depth 1) while remaining extents
+	 * follow in the same newly allocated leaf: verify pre-order visits the
+	 * new leaf once and iterates all remaining extents in order.
+	 */
+	memset(&inode, 0, sizeof(inode));
+	inode.i_mode = LINUX_S_IFREG | 0644;
+	inode.i_size = 64 * fs->blocksize;
+	retval = ext2fs_write_inode(fs, 23, &inode);
+	check_err("6m_write_inode", retval, 0);
+	retval = ext2fs_extent_open(fs, 23, &handle);
+	check_err("6m_open", retval, 0);
+	memset(&extent, 0, sizeof(extent));
+	extent.e_flags = EXT2_EXTENT_FLAGS_LEAF;
+	extent.e_lblk = 0;
+	extent.e_len = 2;
+	extent.e_pblk = 900;
+	check_err("6m_i0",
+		  ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				       &extent), 0);
+	extent.e_lblk = 3;
+	extent.e_len = 1;
+	extent.e_pblk = 903;
+	check_err("6m_i1",
+		  ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				       &extent), 0);
+	extent.e_lblk = 5;
+	extent.e_len = 1;
+	extent.e_pblk = 905;
+	check_err("6m_i2",
+		  ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				       &extent), 0);
+	extent.e_lblk = 7;
+	extent.e_len = 1;
+	extent.e_pblk = 907;
+	check_err("6m_i3",
+		  ext2fs_extent_insert(handle, EXT2_EXTENT_INSERT_AFTER,
+				       &extent), 0);
+	ext2fs_extent_free(handle);
+
+	memset(&mctx, 0, sizeof(mctx));
+	mctx.target_bcount = 1;
+	mctx.new_pblk = 960;
+	ext2fs_mark_block_bitmap2(fs->block_map, 960);
+	retval = ext2fs_block_iterate3(fs, 23, 0, NULL, merge_remap_cb, &mctx);
+	check_err("6m_mid_split_preorder", retval, 0);
+	retval = ext2fs_extent_open(fs, 23, &handle);
+	check_err("6m_open_check", retval, 0);
+	retval = ext2fs_extent_get(handle, EXT2_EXTENT_ROOT, &extent);
+	check_err("6m_root_check", retval, 0);
+	ext2fs_extent_free(handle);
+	if (mctx.freed_meta_visits != 0 || mctx.meta_count != 1 ||
+	    mctx.meta_blks[0] != extent.e_pblk || mctx.log.count != 5) {
+		printf("FAIL [6m_mid_split_preorder]: freed_meta=%d meta=%d "
+		       "got=%llu exp=%llu data=%d\n",
+		       mctx.freed_meta_visits, mctx.meta_count,
+		       (unsigned long long) (mctx.meta_count ?
+					     mctx.meta_blks[0] : 0),
+		       (unsigned long long) extent.e_pblk, mctx.log.count);
+		test_fail++;
 	}
 
 	teardown_fs(&fs);
