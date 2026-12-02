@@ -74,7 +74,10 @@ struct process_block_struct {
 	int		truncated_blocks;
 	int		abort;
 	errcode_t	errcode;
-	blk64_t last_cluster;
+	blk64_t		last_cluster;
+	blk64_t		last_lcluster;
+	blk64_t		last_blk;
+	ext2fs_block_bitmap seen_blocks;
 	struct ext2_inode_large *inode;
 };
 
@@ -199,6 +202,40 @@ static int check_inode_block(ext2_filsys fs,
 		return BLOCK_ABORT;
 	}
 
+	if (pb->seen_blocks) {
+		blk64_t cluster = EXT2FS_B2C(fs, blk);
+
+		if (blockcnt >= 0) {
+			blk64_t lcluster = EXT2FS_B2C(fs, (blk64_t) blockcnt);
+
+			if (ext2fs_test_block_bitmap2(pb->seen_blocks, blk)) {
+				if (lcluster != pb->last_lcluster ||
+				    cluster != pb->last_cluster ||
+				    blk <= pb->last_blk) {
+					fix_problem(pb->ctx,
+						PR_0_ORPHAN_ALREADY_CLEARED_BLOCK,
+						pctx);
+					pb->abort = 1;
+					return BLOCK_ABORT;
+				}
+			} else {
+				ext2fs_mark_block_bitmap2(pb->seen_blocks, blk);
+			}
+			pb->last_lcluster = lcluster;
+			pb->last_cluster = cluster;
+			pb->last_blk = blk;
+		} else {
+			if (ext2fs_test_block_bitmap2(pb->seen_blocks, blk)) {
+				fix_problem(pb->ctx,
+					PR_0_ORPHAN_ALREADY_CLEARED_BLOCK,
+					pctx);
+				pb->abort = 1;
+				return BLOCK_ABORT;
+			}
+			ext2fs_mark_block_bitmap2(pb->seen_blocks, blk);
+		}
+	}
+
 	return 0;
 }
 
@@ -227,6 +264,9 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 	pb.errcode = 0;
 	pb.pctx = pctx;
 	pb.last_cluster = ~(blk64_t)0;
+	pb.last_lcluster = ~(blk64_t)0;
+	pb.last_blk = 0;
+	pb.seen_blocks = NULL;
 	pb.inode = inode;
 	if (inode->i_links_count) {
 		pb.truncating = 1;
@@ -243,11 +283,22 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 		blk64_t	before = ext2fs_free_blocks_count(fs->super);
 		blk64_t	freed;
 
+		retval = e2fsck_allocate_block_bitmap(fs,
+				_("orphan block map"), EXT2FS_BMAP64_RBTREE,
+				"orphan_block_map", &pb.seen_blocks);
+		if (retval) {
+			com_err("release_inode_blocks", retval,
+				_("while allocating orphan block map for inode %u"),
+				ino);
+			return 1;
+		}
 		retval = ext2fs_block_iterate3(fs, ino,
 					       BLOCK_FLAG_READ_ONLY |
 					       BLOCK_FLAG_DEPTH_TRAVERSE,
 					       block_buf, check_inode_block,
 					       &pb);
+		ext2fs_free_block_bitmap(pb.seen_blocks);
+		pb.seen_blocks = NULL;
 		if (retval) {
 			com_err("release_inode_blocks", retval,
 				_("while calling ext2fs_block_iterate for inode %u"),
