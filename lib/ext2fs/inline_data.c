@@ -433,6 +433,7 @@ errcode_t ext2fs_inline_data_expand(ext2_filsys fs, ext2_ino_t ino)
 	struct ext2_inline_data data;
 	errcode_t retval;
 	size_t inline_size;
+	unsigned int csum_size = 0;
 	char *inline_buf = 0;
 
 	EXT2_CHECK_MAGIC(fs, EXT2_ET_MAGIC_EXT2FS_FILSYS);
@@ -450,6 +451,21 @@ errcode_t ext2fs_inline_data_expand(ext2_filsys fs, ext2_ino_t ino)
 	if (retval)
 		return retval;
 	inline_size = data.ea_size + EXT4_MIN_INLINE_DATA_SIZE;
+
+	/*
+	 * An inline directory is converted into a single directory block,
+	 * so make sure it fits before the inline data is thrown away.
+	 */
+	if (ext2fs_has_feature_metadata_csum(fs->super))
+		csum_size = sizeof(struct ext2_dir_entry_tail);
+	if (LINUX_S_ISDIR(inode.i_mode) &&
+	    inline_size - EXT4_INLINE_DATA_DOTDOT_SIZE +
+	    EXT2_DIR_REC_LEN(1) + EXT2_DIR_REC_LEN(2) >
+	    fs->blocksize - csum_size) {
+		retval = EXT2_ET_DIR_CORRUPTED;
+		goto errout;
+	}
+
 	retval = ext2fs_get_mem(inline_size, &inline_buf);
 	if (retval)
 		goto errout;
@@ -1243,6 +1259,109 @@ static errcode_t dir_test(ext2_filsys fs)
 	return 0;
 }
 
+/*
+ * A crafted file system can store an inline directory's system.data
+ * value in an external EA block, where it can be almost a full block
+ * long.  Expanding such a directory must fail without overflowing the
+ * directory block buffer and without throwing away the inline data.
+ */
+static errcode_t oversize_dir_test(ext2_filsys fs)
+{
+	const char			*dir_name = "big";
+	struct ext2_xattr_handle	*h = NULL;
+	struct ext2_ext_attr_entry	*entry;
+	struct ext2_inode		inode;
+	ext2_ino_t			dir;
+	blk64_t				blk;
+	char				*blkbuf = NULL;
+	char				value[960];
+	size_t				size = 0;
+	errcode_t			retval;
+
+	retval = ext2fs_mkdir(fs, 11, 11, "stub");
+	if (retval)
+		return retval;
+	retval = ext2fs_mkdir(fs, 11, 0, dir_name);
+	if (retval)
+		return retval;
+	retval = ext2fs_lookup(fs, 11, dir_name, strlen(dir_name), 0, &dir);
+	if (retval)
+		return retval;
+
+	/*
+	 * The library only puts system.data in the inode body, so store
+	 * the value as "system.datb" (which goes to the EA block) and then
+	 * rename the on-disk entry to "system.data".
+	 */
+	retval = ext2fs_inline_data_ea_remove(fs, dir);
+	if (retval)
+		return retval;
+	memset(value, 0, sizeof(value));
+	put_test_dirent(value, 0, sizeof(value), "", 0, 0);
+	retval = ext2fs_xattrs_open(fs, dir, &h);
+	if (retval)
+		return retval;
+	retval = ext2fs_xattrs_read(h);
+	if (!retval)
+		retval = ext2fs_xattr_set(h, "system.datb", value,
+					  sizeof(value));
+	ext2fs_xattrs_close(&h);
+	if (retval)
+		return retval;
+
+	retval = ext2fs_read_inode(fs, dir, &inode);
+	if (retval)
+		return retval;
+	blk = ext2fs_file_acl_block(fs, &inode);
+	if (!blk)
+		return 1;
+	retval = ext2fs_get_mem(fs->blocksize, &blkbuf);
+	if (retval)
+		return retval;
+	retval = ext2fs_read_ext_attr3(fs, blk, blkbuf, dir);
+	if (retval)
+		goto out;
+	entry = (struct ext2_ext_attr_entry *)
+		(blkbuf + sizeof(struct ext2_ext_attr_header));
+	if (entry->e_name_len != 4 ||
+	    memcmp((char *) entry + sizeof(*entry), "datb", 4)) {
+		retval = 1;
+		goto out;
+	}
+	((char *) entry)[sizeof(*entry) + 3] = 'a';
+	entry->e_hash = 0;
+	retval = ext2fs_write_ext_attr3(fs, blk, blkbuf, dir);
+	if (retval)
+		goto out;
+
+	retval = ext2fs_inline_data_size(fs, dir, &size);
+	if (retval || size != EXT4_MIN_INLINE_DATA_SIZE + sizeof(value)) {
+		fprintf(stderr, "tst_inline_data: oversize setup failed\n");
+		retval = 1;
+		goto out;
+	}
+
+	if (ext2fs_inline_data_expand(fs, dir) != EXT2_ET_DIR_CORRUPTED) {
+		fprintf(stderr, "tst_inline_data: oversize dir expanded\n");
+		retval = 1;
+		goto out;
+	}
+
+	/* The inline directory must be left untouched */
+	retval = ext2fs_read_inode(fs, dir, &inode);
+	if (retval)
+		goto out;
+	if (!(inode.i_flags & EXT4_INLINE_DATA_FL) ||
+	    ext2fs_inline_data_size(fs, dir, &size) ||
+	    size != EXT4_MIN_INLINE_DATA_SIZE + sizeof(value)) {
+		fprintf(stderr, "tst_inline_data: oversize dir modified\n");
+		retval = 1;
+	}
+out:
+	ext2fs_free_mem(&blkbuf);
+	return retval;
+}
+
 int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 {
 	ext2_filsys	fs;
@@ -1272,6 +1391,15 @@ int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 	}
 	teardown_test_fs(&fs);
 	printf("tst_inline_data(DIR): OK\n");
+
+	fs = setup_test_fs(1024, 128, 256, 1);
+	if (oversize_dir_test(fs)) {
+		fprintf(stderr, "tst_inline_data(OVERSIZE DIR): FAILED\n");
+		teardown_test_fs(&fs);
+		return 1;
+	}
+	teardown_test_fs(&fs);
+	printf("tst_inline_data(OVERSIZE DIR): OK\n");
 
 	return 0;
 }
