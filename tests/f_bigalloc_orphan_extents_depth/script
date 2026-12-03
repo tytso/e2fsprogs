@@ -1,0 +1,112 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+SKIP_GUNZIP="true"
+FSCK_OPT=-p
+TEST_DATA=$test_name.data.tmp
+CMD_FILE=$test_name.cmd.tmp
+
+# On 1K blocks / 4K clusters, a leaf holds 84 extents and the root holds 4,
+# so 350 alternating 1-cluster extents build a depth-2 tree, 260 build a
+# 4-leaf depth-1 tree, and 100 build a 2-leaf depth-1 tree.
+# depth2_mid builds 450 alternating extents (depth 2) and truncates inside
+# cluster 344 (lblk 2753 + 500 bytes = 2819572, keeping 345 > 336 extents so
+# the tree stays depth 2), testing partial-cluster truncation and tail zeroing.
+dd if=/dev/zero bs=4k count=700 2>/dev/null | tr '\0' 'a' > $TEST_DATA
+
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O bigalloc,quota,^has_journal -C 4096 $TMPFILE 16M > /dev/null 2>&1
+
+{
+	echo "write $TEST_DATA depth2_zero"
+	echo "set_inode_field depth2_zero mode 0100644"
+	i=0
+	while [ $i -lt 350 ]; do
+		s=$((i * 8 + 4))
+		e=$((s + 3))
+		echo "punch depth2_zero $s $e"
+		i=$((i + 1))
+	done
+	echo "write $TEST_DATA depth2_unlink"
+	echo "set_inode_field depth2_unlink mode 0100644"
+	i=0
+	while [ $i -lt 350 ]; do
+		s=$((i * 8 + 4))
+		e=$((s + 3))
+		echo "punch depth2_unlink $s $e"
+		i=$((i + 1))
+	done
+	echo "quit"
+} > $CMD_FILE
+$DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
+
+dd if=/dev/zero bs=4k count=900 2>/dev/null | tr '\0' 'd' > $TEST_DATA
+{
+	echo "write $TEST_DATA depth2_mid"
+	echo "set_inode_field depth2_mid mode 0100644"
+	i=0
+	while [ $i -lt 450 ]; do
+		s=$((i * 8 + 4))
+		e=$((s + 3))
+		echo "punch depth2_mid $s $e"
+		i=$((i + 1))
+	done
+	echo "quit"
+} > $CMD_FILE
+$DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
+
+dd if=/dev/zero bs=4k count=520 2>/dev/null | tr '\0' 'b' > $TEST_DATA
+{
+	echo "write $TEST_DATA depth1_mid"
+	echo "set_inode_field depth1_mid mode 0100644"
+	i=0
+	while [ $i -lt 260 ]; do
+		s=$((i * 8 + 4))
+		e=$((s + 3))
+		echo "punch depth1_mid $s $e"
+		i=$((i + 1))
+	done
+	echo "quit"
+} > $CMD_FILE
+$DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
+
+dd if=/dev/zero bs=4k count=200 2>/dev/null | tr '\0' 'c' > $TEST_DATA
+{
+	echo "write $TEST_DATA depth1_zero"
+	echo "set_inode_field depth1_zero mode 0100644"
+	i=0
+	while [ $i -lt 100 ]; do
+		s=$((i * 8 + 4))
+		e=$((s + 3))
+		echo "punch depth1_zero $s $e"
+		i=$((i + 1))
+	done
+	echo "quit"
+} > $CMD_FILE
+$DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
+
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field depth2_zero size 0
+set_inode_field depth2_zero dtime 13
+set_inode_field depth2_unlink links_count 0
+set_inode_field depth2_unlink dtime 14
+unlink depth2_unlink
+set_inode_field depth2_mid size 2819572
+set_inode_field depth2_mid dtime 15
+set_inode_field depth1_mid size 737280
+set_inode_field depth1_mid dtime 16
+set_inode_field depth1_zero size 0
+set_inode_field depth1_zero dtime 0
+set_super_value last_orphan 12
+quit
+EOF
+
+. $cmd_dir/run_e2fsck
+
+rm -f $TEST_DATA $CMD_FILE
+
+unset TEST_DATA CMD_FILE i s e

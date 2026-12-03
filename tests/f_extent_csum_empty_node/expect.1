@@ -1,0 +1,22 @@
+Pass 1: Checking inodes, blocks, and sizes
+Inode 12 has an invalid extent
+	(logical block 0, invalid physical block 99999, len 1)
+Clear? yes
+
+Inode 12 extent tree (at level 1) could be shorter.  Optimize? yes
+
+Inode 13 has an invalid extent
+	(logical block 0, invalid physical block 99999, len 1)
+Clear? yes
+
+Inode 13 extent tree (at level 1) could be narrower.  Optimize? yes
+
+Pass 1E: Optimizing extent trees
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 13/32 files (0.0% non-contiguous), 29/256 blocks
+Exit status is 1

@@ -1,0 +1,212 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+DATA4K=$test_name.4k.tmp
+DATA12K=$test_name.12k.tmp
+DATA200K=$test_name.200k.tmp
+EA2K=$test_name.ea.tmp
+CMD_FILE=$test_name.cmd.tmp
+
+dd if=/dev/zero bs=1k count=4 2>/dev/null | tr '\0' 'X' > $DATA4K
+dd if=/dev/zero bs=4k count=3 2>/dev/null | tr '\0' 'B' > $DATA12K
+dd if=/dev/zero bs=1k count=200 2>/dev/null | tr '\0' 'O' > $DATA200K
+dd if=/dev/zero bs=1k count=2 2>/dev/null | tr '\0' 'E' > $EA2K
+
+rm -f $OUT.new
+
+echo "=== 1. Plain ext4 intra-inode duplicate block on linked extent orphan ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K dup_f
+set_inode_field dup_f mode 0100644
+set_inode_field dup_f mtime 0
+quit
+EOF
+BLK0=$($DEBUGFS -R "bmap dup_f 0" $TMPFILE 2>/dev/null)
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+extent_open dup_f
+set_bmap 2 $BLK0
+extent_close
+set_inode_field dup_f size 0
+set_inode_field dup_f dtime 0
+set_super_value last_orphan 12
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fy -N test_filesys $TMPFILE > /dev/null 2>&1
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 2. Bigalloc valid split-cluster vs corrupt duplicate cluster ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O bigalloc,^has_journal -C 4096 $TMPFILE 1M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA12K valid_split
+set_inode_field valid_split mode 0100644
+punch valid_split 1 1
+write $DATA12K dup_ba
+set_inode_field dup_ba mode 0100644
+set_inode_field dup_ba mtime 0
+set_inode_field valid_split size 0
+set_inode_field valid_split dtime 0
+set_super_value last_orphan 12
+quit
+EOF
+echo "-- valid bigalloc split-cluster --" >> $OUT.new
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+B0=$($DEBUGFS -R "bmap dup_ba 0" $TMPFILE 2>/dev/null)
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+extent_open dup_ba
+set_bmap 8 $B0
+set_bmap 9 $((B0 + 1))
+set_bmap 10 $((B0 + 2))
+set_bmap 11 $((B0 + 3))
+extent_close
+set_inode_field dup_ba size 0
+set_inode_field dup_ba dtime 0
+set_super_value last_orphan 13
+quit
+EOF
+echo "-- corrupt bigalloc duplicate cluster --" >> $OUT.new
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fy -N test_filesys $TMPFILE > /dev/null 2>&1
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 3. Orphaned EXT4_EA_INODE_FL on ea_inode,quota (linked truncate + unlinked delete) ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ea_inode,quota,^has_journal $TMPFILE 512 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K keep_f
+set_inode_field keep_f mode 0100644
+ea_set -f $EA2K keep_f user.huge
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+fallocate <13> 2 3
+write $DATA4K ea_del
+set_inode_field ea_del mode 0100644
+set_inode_field ea_del flags 0x280000
+set_inode_field ea_del links_count 0
+set_inode_field ea_del dtime 0
+unlink ea_del
+set_inode_field <13> dtime 14
+set_super_value last_orphan 13
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 4. Linked orphan with i_size = 0xffffffffffffffff ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K maxsz
+set_inode_field maxsz mode 0100644
+set_inode_field maxsz size 18446744073709551615
+set_inode_field maxsz dtime 0
+set_super_value last_orphan 12
+quit
+EOF
+BEFORE_BLK=$($DEBUGFS -R "bmap maxsz 0" $TMPFILE 2>/dev/null)
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+AFTER_BLK=$($DEBUGFS -R "bmap maxsz 0" $TMPFILE 2>/dev/null)
+if [ "$BEFORE_BLK" = "$AFTER_BLK" ] && [ "$BEFORE_BLK" != "0" ]; then
+	echo "maxsz bmap0 preserved" >> $OUT.new
+else
+	echo "maxsz bmap0 CHANGED: before=$BEFORE_BLK after=$AFTER_BLK" >> $OUT.new
+fi
+
+echo "=== 5. Multi-leaf linked extent orphan in orphan_file ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O orphan_file,quota,^metadata_csum $TMPFILE 3M > /dev/null 2>&1
+{
+	echo "write $DATA200K d1_ofile"
+	echo "set_inode_field d1_ofile mode 0100644"
+	i=0
+	while [ $i -lt 100 ]; do
+		blk=$((i * 2 + 1))
+		echo "punch d1_ofile $blk $blk"
+		i=$((i + 1))
+	done
+	echo "quit"
+} > $CMD_FILE
+$DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+ORPHAN_INO=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Orphan file inode:/{print $4}')
+FILE_INO=$($DEBUGFS -R "stat d1_ofile" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+ORPHAN_BLK=$($DEBUGFS -R "bmap <$ORPHAN_INO> 0" $TMPFILE 2>/dev/null)
+OCT=$(printf '%03o' "$FILE_INO")
+printf "\\${OCT}\\000\\000\\000" | dd of=$TMPFILE bs=1 seek=$((ORPHAN_BLK * 1024)) conv=notrunc 2>/dev/null
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field d1_ofile size 0
+feature orphan_present
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 6. Corrupt symlink with EXT4_EXTENTS_FL | EXT4_INLINE_DATA_FL ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O inline_data,^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+symlink bad_sym /target/path/that/is/much/longer/than/one/hundred/sixty/bytes/so/it/cannot/fit/in/inline/data/or/fast/symlink/space/and/actually/allocates/a/real/data/block/on/disk
+set_inode_field bad_sym flags 0x10080000
+set_inode_field bad_sym dtime 0
+set_super_value last_orphan 12
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $DATA4K $DATA12K $DATA200K $EA2K $CMD_FILE $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP DATA4K DATA12K DATA200K EA2K CMD_FILE BLK0 B0 BEFORE_BLK AFTER_BLK
+unset ORPHAN_INO FILE_INO ORPHAN_BLK OCT i blk status

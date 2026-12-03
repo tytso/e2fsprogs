@@ -298,5 +298,106 @@ extent_close
 # 8. Direct C API unit tests & full leaf block EOF vs mid-tree split
 # =========================================================================
 test_extent_apis
+
+# =========================================================================
+# 9. Releasing an emptied non-root extent node (i_blocks and error handling)
+# =========================================================================
+setup
+feature huge_file
+# 9a. i_blocks too small (e.g., corrupted filesystem): must not wrap
+init_inode 20
+extent_open <20>
+insert_node 0 1 200
+split_node
+extent_close
+check_inode_blocks 20
+set_inode_field <20> blocks 0
+extent_open <20>
+root_node
+down_node
+delete_node
+extent_close
+check_inode_blocks 20
+# 9b. 48-bit i_blocks (huge_file): must borrow from l_i_blocks_hi
+init_inode 21
+extent_open <21>
+insert_node 0 1 200
+split_node
+extent_close
+set_inode_field <21> blocks 4294967296
+check_inode_blocks 21
+extent_open <21>
+root_node
+down_node
+delete_node
+extent_close
+check_inode_blocks 21
+# 9c. EXT4_HUGE_FILE_FL: i_blocks is in fs blocks, not 512-byte sectors
+init_inode 22
+extent_open <22>
+insert_node 0 1 200
+split_node
+extent_close
+set_inode_field <22> flags 0xC0000
+set_inode_field <22> blocks 5
+extent_open <22>
+root_node
+down_node
+delete_node
+extent_close
+check_inode_blocks 22
+# 9d. Write failure updating parent node: must return error, keep block
+init_inode 23
+extent_open <23>
+insert_node 0 1 200
+insert_node --after 10 1 210
+insert_node --after 20 1 220
+insert_node --after 30 1 230
+insert_node --after 40 1 240
+goto_block 0
+split_node
+goto_block 20
+split_node
+goto_block 0
+split_node
+root_node
+split_node
+print_all
+check_inode_blocks 23 202
+fail_write 198
+goto_block 10
+delete_node
+fail_write
+extent_close
+check_inode_blocks 23 202
+
+# =========================================================================
+# 10. i_blocks accounting when extent_node_split() cannot reposition handle
+# =========================================================================
+setup
+# 10a. Zero-length file: root index entry starts at block 0 == EOF
+init_inode -s 0 24
+extent_open <24>
+insert_node 0 1 200
+split_node
+root_node
+split_node
+info
+extent_close
+check_inode_blocks 24
+# 10b. i_size is 10 blocks: last index entry starts at block 10 == EOF
+init_inode -s 10240 25
+extent_open <25>
+insert_node 0 10 210
+insert_node --after --uninit 10 10 220
+split_node
+goto_block 0
+split_node
+root_node
+next_sib
+split_node
+info
+extent_close
+check_inode_blocks 25
 teardown
 quit

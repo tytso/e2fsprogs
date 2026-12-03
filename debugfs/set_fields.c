@@ -11,13 +11,14 @@
 
 #define _XOPEN_SOURCE 600 /* for inclusion of strptime() and strtoull */
 
+#include "config.h"
+
 #ifdef HAVE_STRTOULL
 #define STRTOULL strtoull
 #else
 #define STRTOULL strtoul
 #endif
 
-#include "config.h"
 #include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -344,6 +345,46 @@ static void do_verify_field_set_info(struct field_set_info *fields,
 	}
 }
 
+static struct field_set_info *find_field(struct field_set_info *fields,
+					 char *field);
+
+static void test_parse_uint(void)
+{
+	struct field_set_info *ss;
+	char f_blocks[] = "blocks";
+	char v_2p32[] = "4294967296";
+	char v_48bit[] = "0x123456789abc";
+	char f_blocks_count[] = "blocks_count";
+	char f_mmp_block[] = "mmp_block";
+	char v_64bit[] = "0x123456789abcdef0";
+
+	/* 48-bit split inode field (i_blocks + l_i_blocks_hi) */
+	memset(&set_inode, 0, sizeof(set_inode));
+	ss = find_field(inode_fields, f_blocks);
+	assert(ss != NULL);
+	assert(ss->func(ss, f_blocks, v_2p32) == 0);
+	assert(set_inode.i_blocks == 0);
+	assert(set_inode.osd2.linux2.l_i_blocks_hi == 1);
+
+	assert(ss->func(ss, f_blocks, v_48bit) == 0);
+	assert(set_inode.i_blocks == 0x56789abcU);
+	assert(set_inode.osd2.linux2.l_i_blocks_hi == 0x1234);
+
+	/* 64-bit split superblock field (s_blocks_count + s_blocks_count_hi) */
+	memset(&set_sb, 0, sizeof(set_sb));
+	ss = find_field(super_fields, f_blocks_count);
+	assert(ss != NULL);
+	assert(ss->func(ss, f_blocks_count, v_64bit) == 0);
+	assert(set_sb.s_blocks_count == 0x9abcdef0U);
+	assert(set_sb.s_blocks_count_hi == 0x12345678U);
+
+	/* 64-bit single superblock field (s_mmp_block) */
+	ss = find_field(super_fields, f_mmp_block);
+	assert(ss != NULL);
+	assert(ss->func(ss, f_mmp_block, v_64bit) == 0);
+	assert(set_sb.s_mmp_block == 0x123456789abcdef0ULL);
+}
+
 int main(int argc, char **argv)
 {
 	do_verify_field_set_info(super_fields, &set_sb, sizeof(set_sb));
@@ -351,6 +392,7 @@ int main(int argc, char **argv)
 	do_verify_field_set_info(ext2_bg_fields, &set_gd, sizeof(set_gd));
 	do_verify_field_set_info(ext4_bg_fields, &set_gd4, sizeof(set_gd4));
 	do_verify_field_set_info(mmp_fields, &set_mmp, sizeof(set_mmp));
+	test_parse_uint();
 	return 0;
 }
 

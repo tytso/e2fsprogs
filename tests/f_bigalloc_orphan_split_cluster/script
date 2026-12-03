@@ -1,0 +1,103 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+TEST_DATA=$test_name.data.tmp
+CMD_FILE=$test_name.cmd.tmp
+
+dd if=/dev/zero bs=4k count=100 2>/dev/null | tr '\0' 'a' > $TEST_DATA
+
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O bigalloc -C 4096 $TMPFILE 2M > /dev/null 2>&1
+
+{
+	echo "write $TEST_DATA f"
+	echo "set_inode_field f mode 0100644"
+	c=0
+	while [ $c -lt 100 ]; do
+		blk=$((c * 4 + 1))
+		echo "punch f $blk $blk"
+		c=$((c + 1))
+	done
+	echo "quit"
+} > $CMD_FILE
+
+$DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
+
+SPLIT_LBLK=$($DEBUGFS -R "ex f" $TMPFILE 2>/dev/null | awk '
+NR > 1 {
+	gsub(/[ ]*\/[ ]*/, "/")
+	gsub(/[ ]*-[ ]*/, "-")
+	split($1, lv, "/")
+	split($2, en, "/")
+	split($3, lr, "-")
+	if (lv[1] == 1) {
+		if (need_next) {
+			if (lr[1] == cand + 2) {
+				print cand
+				exit 0
+			}
+			need_next = 0
+		}
+		if (en[1] == en[2] && (lr[2] % 4) == 0) {
+			cand = lr[2]
+			need_next = 1
+		}
+	}
+}')
+
+rm -f $OUT.new
+
+if [ -z "$SPLIT_LBLK" ]; then
+	echo "ERROR: failed to find split-cluster extent leaf boundary" > $OUT.new
+else
+	TRUNC_SIZE=$(((SPLIT_LBLK + 1) * 1024))
+
+	echo "=== linked orphan truncated inside split cluster ===" >> $OUT.new
+	cp $TMPFILE $TMPFILE.trunc
+	$DEBUGFS -w $TMPFILE.trunc << EOF > /dev/null 2>&1
+set_inode_field f size $TRUNC_SIZE
+set_super_value last_orphan 12
+quit
+EOF
+	$FSCK -p -N test_filesys $TMPFILE.trunc >> $OUT.new 2>&1
+	status=$?
+	echo "Exit status is $status" >> $OUT.new
+	$FSCK -fn -N test_filesys $TMPFILE.trunc >> $OUT.new 2>&1
+	status=$?
+	echo "Exit status is $status" >> $OUT.new
+
+	echo "=== unlinked orphan with split cluster ===" >> $OUT.new
+	cp $TMPFILE $TMPFILE.unlink
+	$DEBUGFS -w $TMPFILE.unlink << EOF > /dev/null 2>&1
+set_inode_field f links_count 0
+unlink f
+set_super_value last_orphan 12
+quit
+EOF
+	$FSCK -p -N test_filesys $TMPFILE.unlink >> $OUT.new 2>&1
+	status=$?
+	echo "Exit status is $status" >> $OUT.new
+	$FSCK -fn -N test_filesys $TMPFILE.unlink >> $OUT.new 2>&1
+	status=$?
+	echo "Exit status is $status" >> $OUT.new
+fi
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $TMPFILE.trunc $TMPFILE.unlink $TEST_DATA $CMD_FILE $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP TEST_DATA CMD_FILE SPLIT_LBLK TRUNC_SIZE c blk status

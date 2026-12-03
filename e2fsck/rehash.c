@@ -886,10 +886,13 @@ static int write_dir_block(ext2_filsys fs,
 static errcode_t write_directory(e2fsck_t ctx, ext2_filsys fs,
 				 struct out_dir *outdir,
 				 ext2_ino_t ino, struct ext2_inode *inode,
-				 int compress)
+				 int compress, blk64_t *freed_sectors)
 {
 	struct write_dir_struct wd;
 	errcode_t	retval;
+	blk64_t		before, after;
+
+	*freed_sectors = 0;
 
 	retval = e2fsck_expand_directory(ctx, ino, -1, outdir->num);
 	if (retval)
@@ -922,8 +925,16 @@ static errcode_t write_directory(e2fsck_t ctx, ext2_filsys fs,
 	if (retval)
 		return retval;
 
+	before = ext2fs_get_stat_i_blocks(fs, inode);
 	/* ext2fs_punch() calls ext2fs_write_inode() which writes the size */
-	return ext2fs_punch(fs, ino, inode, NULL, outdir->num, ~0ULL);
+	retval = ext2fs_punch(fs, ino, inode, NULL, outdir->num, ~0ULL);
+	if (retval)
+		return retval;
+
+	after = ext2fs_get_stat_i_blocks(fs, inode);
+	if (before > after)
+		*freed_sectors = before - after;
+	return 0;
 }
 
 errcode_t e2fsck_rehash_dir(e2fsck_t ctx, ext2_ino_t ino,
@@ -937,12 +948,10 @@ errcode_t e2fsck_rehash_dir(e2fsck_t ctx, ext2_ino_t ino,
 				       0, 0, 0, 0, 0, 0 };
 	struct out_dir		outdir = { 0, 0, 0, 0 };
 	struct name_cmp_ctx	name_cmp_ctx = {0, NULL};
-	__u64			osize;
+	blk64_t			freed_sectors;
 
 	e2fsck_read_inode_full(ctx, ino, EXT2_INODE(&inode),
 			       sizeof(inode), "rehash_dir");
-
-	osize = EXT2_I_SIZE(&inode);
 
 	if (ext2fs_has_feature_inline_data(fs->super) &&
 	   (inode.i_flags & EXT4_INLINE_DATA_FL))
@@ -1041,18 +1050,13 @@ resort:
 	}
 
 	retval = write_directory(ctx, fs, &outdir, ino, EXT2_INODE(&inode),
-				 fd.compress);
+				 fd.compress, &freed_sectors);
 	if (retval)
 		goto errout;
 
-	if ((osize > EXT2_I_SIZE(&inode)) &&
-	    (ino != quota_type2inum(PRJQUOTA, fs->super)) &&
-	    (ino != fs->super->s_orphan_file_inum) &&
-	    (ino == EXT2_ROOT_INO || ino >= EXT2_FIRST_INODE(ctx->fs->super)) &&
-	    !(inode.i_flags & EXT4_EA_INODE_FL)) {
-		quota_data_sub(ctx->qctx, &inode,
-			       ino, osize - EXT2_I_SIZE(&inode));
-	}
+	if (freed_sectors && ctx->qctx &&
+	    e2fsck_inode_counts_for_quota(fs, ino, EXT2_INODE(&inode)))
+		quota_data_sub(ctx->qctx, &inode, ino, freed_sectors << 9);
 
 	if (ctx->options & E2F_OPT_CONVERT_BMAP)
 		retval = e2fsck_rebuild_extents_later(ctx, ino);

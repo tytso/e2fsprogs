@@ -1,0 +1,96 @@
+=== 1. Plain ext4 intra-inode duplicate block on linked extent orphan ===
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=0)
+test_filesys: Already cleared block #2 (18) found in orphaned inode 12.
+test_filesys was not cleanly unmounted, check forced.
+test_filesys: Inode 12, i_size is 0, should be 4096.  FIXED.
+test_filesys: Duplicate or bad block in use!
+test_filesys: Multiply-claimed block(s) in inode 12: 18 18
+test_filesys: (There are 1 inodes containing multiply-claimed blocks.)
+
+test_filesys: File /dup_f (inode #12, mod time Thu Jan  1 00:00:00 1970) 
+  has 2 multiply-claimed block(s), shared with 0 file(s):
+test_filesys: 
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/32 files (8.3% non-contiguous), 31/256 blocks
+Exit status is 0
+=== 2. Bigalloc valid split-cluster vs corrupt duplicate cluster ===
+-- valid bigalloc split-cluster --
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=0)
+test_filesys: clean, 13/128 files, 76/1024 blocks
+Exit status is 0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/128 files (7.7% non-contiguous), 76/1024 blocks
+Exit status is 0
+-- corrupt bigalloc duplicate cluster --
+test_filesys: Truncating orphaned inode 13 (uid=0, gid=0, mode=0100644, size=0)
+test_filesys: Already cleared block #8 (76) found in orphaned inode 13.
+test_filesys was not cleanly unmounted, check forced.
+test_filesys: Inode 13, i_size is 0, should be 12288.  FIXED.
+test_filesys: Duplicate or bad block in use!
+test_filesys: Multiply-claimed block(s) in inode 13: 76--79 76--79
+test_filesys: (There are 1 inodes containing multiply-claimed blocks.)
+
+test_filesys: File /dup_ba (inode #13, mod time Thu Jan  1 00:00:00 1970) 
+  has 2 multiply-claimed block(s), shared with 0 file(s):
+test_filesys: 
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/128 files (15.4% non-contiguous), 76/1024 blocks
+Exit status is 0
+=== 3. Orphaned EXT4_EA_INODE_FL on ea_inode,quota (linked truncate + unlinked delete) ===
+test_filesys: Truncating orphaned inode 13 (uid=0, gid=0, mode=0100600, size=1024)
+test_filesys: Clearing orphaned inode 14 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: clean, 13/64 files, 53/512 blocks
+Exit status is 0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/64 files (15.4% non-contiguous), 53/512 blocks
+Exit status is 0
+=== 4. Linked orphan with i_size = 0xffffffffffffffff ===
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=18446744073709551615)
+test_filesys: clean, 12/32 files, 31/256 blocks
+Exit status is 0
+maxsz bmap0 preserved
+=== 5. Multi-leaf linked extent orphan in orphan_file ===
+test_filesys: Truncating orphaned inode 13 (uid=0, gid=0, mode=0100644, size=0)
+test_filesys: clean, 13/768 files, 1290/3072 blocks
+Exit status is 0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/768 files (23.1% non-contiguous), 1290/3072 blocks
+Exit status is 0
+=== 6. Corrupt symlink with EXT4_EXTENTS_FL | EXT4_INLINE_DATA_FL ===
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0120777, size=164)
+release_inode_blocks: Cannot iterate data blocks of an inode containing inline data while calling ext2fs_block_iterate for inode 12
+test_filesys was not cleanly unmounted, check forced.
+test_filesys: Inode 12 has extent header but inline data flag is set.
+
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4

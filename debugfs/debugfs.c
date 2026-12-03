@@ -665,10 +665,27 @@ static void dump_extents(FILE *f, const char *prefix, ext2_ino_t ino,
 	int			op = EXT2_EXTENT_ROOT;
 	unsigned int		printed = 0;
 	errcode_t 		errcode;
+	blk64_t			file_end = 0;
+	unsigned int		edge = 0;
 
 	errcode = ext2fs_extent_open(current_fs, ino, &handle);
 	if (errcode)
 		return;
+
+	/*
+	 * An index entry records where its subtree starts, but not where
+	 * it ends.  For most index entries the end is implied by the start
+	 * of the next index entry, but the entries along the right-hand
+	 * edge of the tree have no next entry.  All of their subtrees end
+	 * with the last extent of the file, so find where that one ends.
+	 */
+	if ((flags & (DUMP_EXTENT_TABLE | DUMP_NODE_EXTENTS)) ==
+	    (DUMP_EXTENT_TABLE | DUMP_NODE_EXTENTS) &&
+	    ext2fs_extent_get_info(handle, &info) == 0 &&
+	    info.max_depth > 0 && info.num_entries > 0 &&
+	    ext2fs_extent_get(handle, EXT2_EXTENT_LAST_LEAF, &extent) == 0 &&
+	    (extent.e_flags & EXT2_EXTENT_FLAGS_LEAF))
+		file_end = extent.e_lblk + extent.e_len;
 
 	if (flags & DUMP_EXTENT_TABLE)
 		fprintf(f, "Level Entries %*s %*s Length Flags\n",
@@ -703,6 +720,26 @@ static void dump_extents(FILE *f, const char *prefix, ext2_ino_t ino,
 		if (!(extent.e_flags & EXT2_EXTENT_FLAGS_LEAF)) {
 			if (extent.e_flags & EXT2_EXTENT_FLAGS_SECOND_VISIT)
 				continue;
+
+			/*
+			 * Bit N of edge is set if the current entry at
+			 * level N, and all of its ancestors, are the last
+			 * entries in their nodes.
+			 */
+			if (info.curr_level < 8 * (int) sizeof(edge)) {
+				unsigned int bit = 1U << info.curr_level;
+
+				if ((info.curr_level == 0 ||
+				     (edge & (bit >> 1))) &&
+				    info.curr_entry == info.num_entries)
+					edge |= bit;
+				else
+					edge &= ~bit;
+				if ((edge & bit) && file_end > extent.e_lblk &&
+				    (file_end - extent.e_lblk) <= 0xffffffffULL)
+					extent.e_len = file_end -
+						extent.e_lblk;
+			}
 
 			if (flags & DUMP_EXTENT_TABLE) {
 				fprintf(f, "%2d/%2d %3d/%3d %*llu - %*llu "

@@ -1,0 +1,145 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+TEST_DATA=$test_name.data.tmp
+EA_DATA=$test_name.ea.tmp
+CMD_FILE=$test_name.cmd.tmp
+
+dd if=/dev/zero bs=600 count=1 2>/dev/null | tr '\0' 'v' > $EA_DATA
+dd if=/dev/zero bs=1k count=1 2>/dev/null | tr '\0' 'y' > $TEST_DATA
+
+rm -f $OUT.new
+
+echo "=== plain 1K bad inodes with inline_data and external xattrs ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O quota,inline_data,^has_journal $TMPFILE 1M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+symlink fast_lnk /tmp/target
+symlink fast_ea /tmp/target
+ea_set -f $EA_DATA fast_ea user.big
+write $TEST_DATA slow_lnk
+set_inode_field slow_lnk mode 0100644
+ea_set -f $EA_DATA slow_lnk user.big
+write $TEST_DATA bad_reg
+set_inode_field bad_reg mode 0100644
+ea_set -f $EA_DATA bad_reg user.big
+write /dev/null bad_inl
+set_inode_field bad_inl mode 0100644
+write $TEST_DATA keep1
+set_inode_field keep1 mode 0100644
+mknod bad_chr c 1 2
+ea_set -f $EA_DATA bad_chr user.big
+write $TEST_DATA keep2
+set_inode_field keep2 mode 0100644
+write $TEST_DATA keep3
+set_inode_field keep3 mode 0100644
+mknod bad_fifo p
+write $TEST_DATA keep4
+set_inode_field keep4 mode 0100644
+write $TEST_DATA keep5
+set_inode_field keep5 mode 0100644
+mknod bad_sock p
+set_inode_field bad_sock mode 0140644
+write $TEST_DATA keep_ea
+set_inode_field keep_ea mode 0100644
+ea_set -f $EA_DATA keep_ea user.big
+write $TEST_DATA bad_shared_ea
+set_inode_field bad_shared_ea mode 0100644
+quit
+EOF
+# Share keep_ea's xattr block with bad_shared_ea (h_refcount = 2 at offset 4)
+EA_BLK=$($DEBUGFS -R "stat keep_ea" $TMPFILE 2>/dev/null | awk '/File ACL:/{print $3}')
+$DEBUGFS -w -R "set_inode_field bad_shared_ea file_acl $EA_BLK" $TMPFILE > /dev/null 2>&1
+printf '\002\000\000\000' | dd of=$TMPFILE bs=1 seek=$((EA_BLK * 1024 + 4)) conv=notrunc 2>/dev/null
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+
+# Corrupt each inode so Pass 2 clears it via deallocate_inode()
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field fast_lnk size 0
+set_inode_field fast_ea size 0
+set_inode_field slow_lnk mode 0120777
+set_inode_field slow_lnk size 2000
+set_inode_field bad_reg mode 0170644
+set_inode_field bad_inl mode 0170644
+set_inode_field bad_chr flags 0x80000
+set_inode_field bad_fifo flags 0x80000
+set_inode_field bad_sock flags 0x80000
+set_inode_field bad_shared_ea mode 0170644
+quit
+EOF
+$FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== bigalloc 1K/4K bad-mode file ===" >> $OUT.new
+dd if=/dev/zero bs=1k count=6 2>/dev/null | tr '\0' 'z' > $TEST_DATA
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O bigalloc,quota,^has_journal -C 4096 $TMPFILE 1M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $TEST_DATA bad_big
+set_inode_field bad_big mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w -R "set_inode_field bad_big mode 0170644" $TMPFILE > /dev/null 2>&1
+$FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== bigalloc 1K/4K invalid slow symlink with split cluster ===" >> $OUT.new
+dd if=/dev/zero bs=4k count=100 2>/dev/null | tr '\0' 'a' > $TEST_DATA
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O bigalloc,quota,^has_journal -C 4096 $TMPFILE 2M > /dev/null 2>&1
+{
+	echo "write $TEST_DATA split_lnk"
+	echo "set_inode_field split_lnk mode 0100644"
+	c=0
+	while [ $c -lt 100 ]; do
+		blk=$((c * 4 + 1))
+		echo "punch split_lnk $blk $blk"
+		c=$((c + 1))
+	done
+	echo "quit"
+} > $CMD_FILE
+$DEBUGFS -w -f $CMD_FILE $TMPFILE > /dev/null 2>&1
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field split_lnk mode 0120777
+set_inode_field split_lnk size 100
+quit
+EOF
+$FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $TEST_DATA $EA_DATA $CMD_FILE $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP TEST_DATA EA_DATA CMD_FILE EA_BLK c blk status

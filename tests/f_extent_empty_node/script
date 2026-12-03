@@ -1,0 +1,69 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+SKIP_GUNZIP="true"
+
+# Clearing every entry in a non-root extent tree node releases the
+# node and removes the index entry which pointed at it.  Check that
+# e2fsck copes with this when:
+#
+#   single:  the only leaf is emptied, leaving an empty root node
+#   first:   the first of two leaves is emptied; the second leaf's
+#            extents must survive
+#   last:    the last of two leaves is emptied
+#   cascade: emptying the only leaf of a two level tree also empties
+#            its parent index node
+
+dd if=/dev/zero of=$TMPFILE bs=1k count=256 > /dev/null 2>&1
+$MKE2FS -Ft ext4 -o Linux $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF  > /dev/null 2>&1
+write /dev/null single
+write /dev/null first
+write /dev/null last
+write /dev/null cascade
+setb 100 10
+setb 120 10
+extent_open single
+  insert_node 0 10 99999
+  split
+  extent_close
+extent_open first
+  insert_node 0 5 99999
+  insert_node --after 5 5 99999
+  insert_node --after 10 5 100
+  insert_node --after 15 5 105
+  split
+  down
+  split
+  extent_close
+extent_open last
+  insert_node 0 5 120
+  insert_node --after 5 5 125
+  insert_node --after 10 5 99999
+  insert_node --after 15 5 99999
+  split
+  down
+  split
+  extent_close
+extent_open cascade
+  insert_node 0 10 99999
+  split
+  root
+  split
+  extent_close
+set_inode_field single i_size 10240
+set_inode_field first i_size 20480
+set_inode_field first i_blocks 24
+set_inode_field last i_size 20480
+set_inode_field last i_blocks 24
+set_inode_field cascade i_size 10240
+set_inode_field cascade i_blocks 4
+set_bg 0 free_blocks_count 202
+set_bg 0 bg_checksum calc
+set_super_value free_blocks_count 202
+q
+EOF
+
+. $cmd_dir/run_e2fsck

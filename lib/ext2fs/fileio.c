@@ -260,7 +260,7 @@ ext2fs_file_read_inline_data(ext2_file_t file, void *buf,
 	uint64_t isize = EXT2_I_SIZE(&file->inode);
 	size_t size;
 
-	if (file->pos >= isize)
+	if (file->pos >= isize || wanted == 0)
 		goto out;
 
 	fs = file->fs;
@@ -276,15 +276,19 @@ ext2fs_file_read_inline_data(ext2_file_t file, void *buf,
 	if (size > isize)
 		size = isize;
 
-	count = size - file->pos;
-	if (count > wanted)
-		count = wanted;
-	memcpy(buf, file->buf + file->pos, count);
-	file->pos += count;
-	buf = (char *) buf + count;
+	if (file->pos < size) {
+		count = size - file->pos;
+		if (count > wanted)
+			count = wanted;
+		memcpy(buf, file->buf + file->pos, count);
+		file->pos += count;
+		buf = (char *) buf + count;
+	}
 
-	/* zero-fill the rest of the buffer */
+	/* zero-fill the rest of the buffer, up to isize */
 	wanted -= count;
+	if (wanted > isize - file->pos)
+		wanted = isize - file->pos;
 	if (wanted > 0) {
 		memset(buf, 0, wanted);
 		file->pos += wanted;

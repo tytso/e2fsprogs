@@ -1844,26 +1844,29 @@ struct del_block {
  */
 static int deallocate_inode_block(ext2_filsys fs,
 				  blk64_t	*block_nr,
-				  e2_blkcnt_t blockcnt EXT2FS_ATTR((unused)),
+				  e2_blkcnt_t blockcnt,
 				  blk64_t ref_block EXT2FS_ATTR((unused)),
 				  int ref_offset EXT2FS_ATTR((unused)),
 				  void *priv_data)
 {
 	struct del_block *p = priv_data;
-	blk64_t cluster = EXT2FS_B2C(fs, *block_nr);
+	blk64_t cluster;
 
 	if (*block_nr == 0)
 		return 0;
 
-	if (cluster == p->last_cluster)
-		return 0;
-
-	p->last_cluster = cluster;
 	if ((*block_nr < fs->super->s_first_data_block) ||
 	    (*block_nr >= ext2fs_blocks_count(fs->super)))
 		return 0;
 
-        ext2fs_block_alloc_stats2(fs, *block_nr, -1);
+	if (blockcnt >= 0) {
+		cluster = EXT2FS_B2C(fs, *block_nr);
+		if (cluster == p->last_cluster)
+			return 0;
+		p->last_cluster = cluster;
+	}
+
+	ext2fs_block_alloc_stats2(fs, *block_nr, -1);
 	p->num++;
 	return 0;
 }
@@ -1886,6 +1889,7 @@ static void deallocate_inode(e2fsck_t ctx, ext2_ino_t ino, char* block_buf)
 	struct problem_context	pctx;
 	__u32			count;
 	struct del_block	del_block;
+	int			charged, has_valid_blocks;
 
 	e2fsck_read_inode_full(ctx, ino, EXT2_INODE(&inode),
 			       sizeof(inode), "deallocate_inode");
@@ -1898,6 +1902,11 @@ static void deallocate_inode(e2fsck_t ctx, ext2_ino_t ino, char* block_buf)
 	e2fsck_read_bitmaps(ctx);
 	ext2fs_inode_alloc_stats2(fs, ino, -1, LINUX_S_ISDIR(inode.i_mode));
 
+	charged = ctx->qctx &&
+		e2fsck_inode_counts_for_quota(fs, ino, EXT2_INODE(&inode));
+	has_valid_blocks = ext2fs_inode_has_valid_blocks2(fs,
+							  EXT2_INODE(&inode));
+
 	if (ext2fs_file_acl_block(fs, EXT2_INODE(&inode)) &&
 	    ext2fs_has_feature_xattr(fs->super)) {
 		pctx.errcode = ext2fs_adjust_ea_refcount3(fs,
@@ -1906,21 +1915,24 @@ static void deallocate_inode(e2fsck_t ctx, ext2_ino_t ino, char* block_buf)
 		if (pctx.errcode == EXT2_ET_BAD_EA_BLOCK_NUM) {
 			pctx.errcode = 0;
 			count = 1;
-		}
-		if (pctx.errcode) {
+		} else if (pctx.errcode) {
 			pctx.blk = ext2fs_file_acl_block(fs, EXT2_INODE(&inode));
 			fix_problem(ctx, PR_2_ADJ_EA_REFCOUNT, &pctx);
 			ctx->flags |= E2F_FLAG_ABORT;
 			return;
-		}
-		if (count == 0) {
-			ext2fs_block_alloc_stats2(fs,
-				  ext2fs_file_acl_block(fs, EXT2_INODE(&inode)), -1);
+		} else {
+			if (charged)
+				quota_data_sub(ctx->qctx, &inode, ino,
+					       EXT2_CLUSTER_SIZE(fs->super));
+			if (count == 0)
+				ext2fs_block_alloc_stats2(fs,
+					ext2fs_file_acl_block(fs,
+						EXT2_INODE(&inode)), -1);
 		}
 		ext2fs_file_acl_block_set(fs, EXT2_INODE(&inode), 0);
 	}
 
-	if (!ext2fs_inode_has_valid_blocks2(fs, EXT2_INODE(&inode)))
+	if (!has_valid_blocks)
 		goto clear_inode;
 
 	/* Inline data inodes don't have blocks to iterate */
@@ -1936,9 +1948,9 @@ static void deallocate_inode(e2fsck_t ctx, ext2_ino_t ino, char* block_buf)
 
 	del_block.ctx = ctx;
 	del_block.num = 0;
-	del_block.last_cluster = 0;
-	pctx.errcode = ext2fs_block_iterate3(fs, ino, 0, block_buf,
-					     deallocate_inode_block,
+	del_block.last_cluster = ~(blk64_t)0;
+	pctx.errcode = ext2fs_block_iterate3(fs, ino, BLOCK_FLAG_READ_ONLY,
+					     block_buf, deallocate_inode_block,
 					     &del_block);
 	if (pctx.errcode) {
 		fix_problem(ctx, PR_2_DEALLOC_INODE, &pctx);
@@ -1946,18 +1958,14 @@ static void deallocate_inode(e2fsck_t ctx, ext2_ino_t ino, char* block_buf)
 		return;
 	}
 
-	if ((ino != quota_type2inum(PRJQUOTA, fs->super)) &&
-	    (ino != fs->super->s_orphan_file_inum) &&
-	    (ino == EXT2_ROOT_INO || ino >= EXT2_FIRST_INODE(ctx->fs->super)) &&
-	    !(inode.i_flags & EXT4_EA_INODE_FL)) {
-		if (del_block.num > 0)
-			quota_data_sub(ctx->qctx, &inode, ino,
-				       del_block.num * EXT2_CLUSTER_SIZE(fs->super));
-		quota_data_inodes(ctx->qctx, (struct ext2_inode_large *)&inode,
-				  ino, -1);
-	}
+	if (charged && del_block.num > 0)
+		quota_data_sub(ctx->qctx, &inode, ino,
+			       del_block.num * EXT2_CLUSTER_SIZE(fs->super));
 
 clear_inode:
+	if (charged)
+		quota_data_inodes(ctx->qctx, &inode, ino, -1);
+
 	/* Inode may have changed by block_iterate, so reread it */
 	e2fsck_read_inode(ctx, ino, EXT2_INODE(&inode), "deallocate_inode");
 	e2fsck_clear_inode(ctx, ino, EXT2_INODE(&inode), 0, "deallocate_inode");

@@ -70,13 +70,17 @@ struct process_block_struct {
 	char 		*buf;
 	struct problem_context *pctx;
 	int		truncating;
-	int		truncate_offset;
 	e2_blkcnt_t	truncate_block;
 	int		truncated_blocks;
 	int		abort;
 	errcode_t	errcode;
-	blk64_t last_cluster;
+	blk64_t		last_cluster;
+	blk64_t		last_lcluster;
+	blk64_t		last_blk;
+	ext2fs_block_bitmap seen_blocks;
 	struct ext2_inode_large *inode;
+	ext2_ino_t	ino;
+	int		counts_for_quota;
 };
 
 static int release_inode_block(ext2_filsys fs,
@@ -103,11 +107,6 @@ static int release_inode_block(ext2_filsys fs,
 	if (blk == 0)
 		return 0;
 
-	if (pb->last_cluster == cluster)
-		return 0;
-
-	pb->last_cluster = cluster;
-
 	if ((blk < fs->super->s_first_data_block) ||
 	    (blk >= ext2fs_blocks_count(fs->super))) {
 		fix_problem(ctx, PR_0_ORPHAN_ILLEGAL_BLOCK_NUM, pctx);
@@ -116,7 +115,8 @@ static int release_inode_block(ext2_filsys fs,
 		return BLOCK_ABORT;
 	}
 
-	if (!ext2fs_test_block_bitmap2(fs->block_map, blk)) {
+	if ((blockcnt < 0 || pb->last_cluster != cluster) &&
+	    !ext2fs_test_block_bitmap2(fs->block_map, blk)) {
 		fix_problem(ctx, PR_0_ORPHAN_ALREADY_CLEARED_BLOCK, pctx);
 		goto return_abort;
 	}
@@ -150,34 +150,95 @@ static int release_inode_block(ext2_filsys fs,
 		 * We don't remove direct blocks until we've reached
 		 * the truncation block.
 		 */
-		if (blockcnt >= 0 && blockcnt < pb->truncate_block)
+		if (blockcnt >= 0 && blockcnt < pb->truncate_block) {
+			pb->last_cluster = cluster;
 			return 0;
-		/*
-		 * If part of the last block needs truncating, we do
-		 * it here.
-		 */
-		if ((blockcnt == pb->truncate_block) && pb->truncate_offset) {
-			pb->errcode = io_channel_read_blk64(fs->io, blk, 1,
-							pb->buf);
-			if (pb->errcode)
-				goto return_abort;
-			memset(pb->buf + pb->truncate_offset, 0,
-			       fs->blocksize - pb->truncate_offset);
-			pb->errcode = io_channel_write_blk64(fs->io, blk, 1,
-							 pb->buf);
-			if (pb->errcode)
-				goto return_abort;
 		}
-		pb->truncated_blocks++;
 		*block_nr = 0;
 		retval |= BLOCK_CHANGED;
 	}
 
-	if (ctx->qctx)
-		quota_data_sub(ctx->qctx, pb->inode, 0, ctx->fs->blocksize);
+	if (blockcnt >= 0) {
+		if (pb->last_cluster == cluster)
+			return retval;
+		pb->last_cluster = cluster;
+	}
+	if (pb->truncating)
+		pb->truncated_blocks++;
+	if (pb->counts_for_quota)
+		quota_data_sub(ctx->qctx, pb->inode, pb->ino,
+			       EXT2_CLUSTER_SIZE(fs->super));
 	ext2fs_block_alloc_stats2(fs, blk, -1);
-	ctx->free_blocks++;
+	ctx->free_blocks += EXT2FS_CLUSTER_RATIO(fs);
 	return retval;
+}
+
+static int check_inode_block(ext2_filsys fs,
+			     blk64_t	*block_nr,
+			     e2_blkcnt_t blockcnt,
+			     blk64_t	ref_blk EXT2FS_ATTR((unused)),
+			     int	ref_offset EXT2FS_ATTR((unused)),
+			     void *priv_data)
+{
+	struct process_block_struct *pb =
+		(struct process_block_struct *) priv_data;
+	struct problem_context	*pctx = pb->pctx;
+	blk64_t			blk = *block_nr;
+
+	pctx->blk = blk;
+	pctx->blkcount = blockcnt;
+
+	if (blk == 0)
+		return 0;
+
+	if ((blk < fs->super->s_first_data_block) ||
+	    (blk >= ext2fs_blocks_count(fs->super))) {
+		fix_problem(pb->ctx, PR_0_ORPHAN_ILLEGAL_BLOCK_NUM, pctx);
+		pb->abort = 1;
+		return BLOCK_ABORT;
+	}
+
+	if (!ext2fs_test_block_bitmap2(fs->block_map, blk)) {
+		fix_problem(pb->ctx, PR_0_ORPHAN_ALREADY_CLEARED_BLOCK, pctx);
+		pb->abort = 1;
+		return BLOCK_ABORT;
+	}
+
+	if (pb->seen_blocks) {
+		blk64_t cluster = EXT2FS_B2C(fs, blk);
+
+		if (blockcnt >= 0) {
+			blk64_t lcluster = EXT2FS_B2C(fs, (blk64_t) blockcnt);
+
+			if (ext2fs_test_block_bitmap2(pb->seen_blocks, blk)) {
+				if (lcluster != pb->last_lcluster ||
+				    cluster != pb->last_cluster ||
+				    blk <= pb->last_blk) {
+					fix_problem(pb->ctx,
+						PR_0_ORPHAN_ALREADY_CLEARED_BLOCK,
+						pctx);
+					pb->abort = 1;
+					return BLOCK_ABORT;
+				}
+			} else {
+				ext2fs_mark_block_bitmap2(pb->seen_blocks, blk);
+			}
+			pb->last_lcluster = lcluster;
+			pb->last_cluster = cluster;
+			pb->last_blk = blk;
+		} else {
+			if (ext2fs_test_block_bitmap2(pb->seen_blocks, blk)) {
+				fix_problem(pb->ctx,
+					PR_0_ORPHAN_ALREADY_CLEARED_BLOCK,
+					pctx);
+				pb->abort = 1;
+				return BLOCK_ABORT;
+			}
+			ext2fs_mark_block_bitmap2(pb->seen_blocks, blk);
+		}
+	}
+
+	return 0;
 }
 
 /*
@@ -193,7 +254,12 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 	ext2_filsys			fs = ctx->fs;
 	blk64_t				blk;
 	errcode_t			retval;
+	unsigned int			truncate_offset = 0;
 	__u32				count;
+	int				counts_for_quota;
+
+	counts_for_quota = ctx->qctx &&
+		e2fsck_inode_counts_for_quota(fs, ino, EXT2_INODE(inode));
 
 	if (!ext2fs_inode_has_valid_blocks2(fs, EXT2_INODE(inode)))
 		goto release_acl;
@@ -203,39 +269,151 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 	pb.abort = 0;
 	pb.errcode = 0;
 	pb.pctx = pctx;
-	pb.last_cluster = 0;
+	pb.last_cluster = ~(blk64_t)0;
+	pb.last_lcluster = ~(blk64_t)0;
+	pb.last_blk = 0;
+	pb.seen_blocks = NULL;
 	pb.inode = inode;
+	pb.ino = ino;
+	pb.counts_for_quota = counts_for_quota;
 	if (inode->i_links_count) {
+		__u64 size = EXT2_I_SIZE(inode);
+
 		pb.truncating = 1;
+		truncate_offset = size % fs->blocksize;
 		pb.truncate_block = (e2_blkcnt_t)
-			((EXT2_I_SIZE(inode) + fs->blocksize - 1) /
-			 fs->blocksize);
-		pb.truncate_offset = inode->i_size % fs->blocksize;
+			((size >> EXT2_BLOCK_SIZE_BITS(fs->super)) +
+			 (truncate_offset ? 1 : 0));
 	} else {
 		pb.truncating = 0;
 		pb.truncate_block = 0;
-		pb.truncate_offset = 0;
 	}
 	pb.truncated_blocks = 0;
-	retval = ext2fs_block_iterate3(fs, ino, BLOCK_FLAG_DEPTH_TRAVERSE,
-				      block_buf, release_inode_block, &pb);
-	if (retval) {
-		com_err("release_inode_blocks", retval,
-			_("while calling ext2fs_block_iterate for inode %u"),
-			ino);
-		return 1;
-	}
-	if (pb.abort)
-		return 1;
+	if (pb.truncating && (inode->i_flags & EXT4_EXTENTS_FL) &&
+	    !(inode->i_flags & EXT4_INLINE_DATA_FL)) {
+		blk64_t	before = ext2fs_free_blocks_count(fs->super);
+		blk64_t	after, freed;
 
-	/* Refresh the inode since ext2fs_block_iterate may have changed it */
+		retval = e2fsck_allocate_block_bitmap(fs,
+				_("orphan block map"), EXT2FS_BMAP64_RBTREE,
+				"orphan_block_map", &pb.seen_blocks);
+		if (retval) {
+			com_err("release_inode_blocks", retval,
+				_("while allocating orphan block map for inode %u"),
+				ino);
+			return 1;
+		}
+		retval = ext2fs_block_iterate3(fs, ino,
+					       BLOCK_FLAG_READ_ONLY |
+					       BLOCK_FLAG_DEPTH_TRAVERSE,
+					       block_buf, check_inode_block,
+					       &pb);
+		ext2fs_free_block_bitmap(pb.seen_blocks);
+		pb.seen_blocks = NULL;
+		if (retval) {
+			com_err("release_inode_blocks", retval,
+				_("while calling ext2fs_block_iterate for inode %u"),
+				ino);
+			return 1;
+		}
+		if (pb.abort)
+			return 1;
+
+		retval = ext2fs_punch(fs, ino, EXT2_INODE(inode), block_buf,
+				      (blk64_t) pb.truncate_block, ~0ULL);
+		after = ext2fs_free_blocks_count(fs->super);
+		freed = (after > before) ? (after - before) : 0;
+		ctx->free_blocks += freed;
+		if (freed && counts_for_quota)
+			quota_data_sub(ctx->qctx, inode, ino,
+				       freed * fs->blocksize);
+		if (retval) {
+			com_err("release_inode_blocks", retval,
+				_("while calling ext2fs_punch for inode %u"),
+				ino);
+			return 1;
+		}
+	} else {
+		retval = ext2fs_block_iterate3(fs, ino,
+					       BLOCK_FLAG_DEPTH_TRAVERSE,
+					       block_buf, release_inode_block,
+					       &pb);
+		if (retval) {
+			com_err("release_inode_blocks", retval,
+				_("while calling ext2fs_block_iterate for inode %u"),
+				ino);
+			return 1;
+		}
+		if (pb.abort)
+			return 1;
+	}
+
+	/* Refresh the inode since the block map may have changed */
 	e2fsck_read_inode_full(ctx, ino, EXT2_INODE(inode), sizeof(*inode),
-			"release_inode_blocks");
+			       "release_inode_blocks");
 
 	if (pb.truncated_blocks)
 		ext2fs_iblk_sub_blocks(fs, EXT2_INODE(inode),
-				pb.truncated_blocks);
+				       pb.truncated_blocks);
+
+	/*
+	 * Zero the tail past i_size in the last kept block.  Skip
+	 * unmapped, unwritten, and encrypted blocks (e2fsck cannot
+	 * decrypt, and zeroing ciphertext would corrupt plaintext
+	 * below i_size).
+	 */
+	if (pb.truncating && truncate_offset &&
+	    !(inode->i_flags & EXT4_ENCRYPT_FL)) {
+		blk64_t	last_blk = (blk64_t) (pb.truncate_block - 1);
+		blk64_t	max_blk;
+		int	ret_flags = 0;
+
+		if (inode->i_flags & EXT4_EXTENTS_FL) {
+			max_blk = EXT_MAX_EXTENT_LBLK;
+		} else {
+			blk64_t addr_per_blk = fs->blocksize >> 2;
+
+			max_blk = EXT2_NDIR_BLOCKS + addr_per_blk +
+				addr_per_blk * addr_per_blk +
+				addr_per_blk * addr_per_blk * addr_per_blk - 1;
+			if (max_blk > EXT_MAX_EXTENT_LBLK)
+				max_blk = EXT_MAX_EXTENT_LBLK;
+		}
+		if (last_blk <= max_blk) {
+			retval = ext2fs_bmap2(fs, ino, EXT2_INODE(inode),
+					      block_buf, 0, last_blk,
+					      &ret_flags, &blk);
+			if (retval) {
+				com_err("release_inode_blocks", retval,
+					_("while calling ext2fs_bmap2 for inode %u"),
+					ino);
+				return 1;
+			}
+			if (blk && !(ret_flags & BMAP_RET_UNINIT)) {
+				retval = io_channel_read_blk64(fs->io, blk, 1,
+							       pb.buf);
+				if (retval) {
+					com_err("release_inode_blocks", retval,
+						_("while reading block %llu of inode %u"),
+						(unsigned long long) blk, ino);
+					return 1;
+				}
+				memset(pb.buf + truncate_offset, 0,
+				       fs->blocksize - truncate_offset);
+				retval = io_channel_write_blk64(fs->io, blk, 1,
+								pb.buf);
+				if (retval) {
+					com_err("release_inode_blocks", retval,
+						_("while writing block %llu of inode %u"),
+						(unsigned long long) blk, ino);
+					return 1;
+				}
+			}
+		}
+	}
 release_acl:
+	if (inode->i_links_count)
+		return 0;
 	blk = ext2fs_file_acl_block(fs, EXT2_INODE(inode));
 	if (blk) {
 		retval = ext2fs_adjust_ea_refcount3(fs, blk, block_buf, -1,
@@ -243,19 +421,19 @@ release_acl:
 		if (retval == EXT2_ET_BAD_EA_BLOCK_NUM) {
 			retval = 0;
 			count = 1;
-		}
-		if (retval) {
+		} else if (retval) {
 			com_err("release_inode_blocks", retval,
 		_("while calling ext2fs_adjust_ea_refcount2 for inode %u"),
 				ino);
 			return 1;
-		}
-		if (count == 0) {
-			if (ctx->qctx)
-				quota_data_sub(ctx->qctx, inode, 0,
-						ctx->fs->blocksize);
-			ext2fs_block_alloc_stats2(fs, blk, -1);
-			ctx->free_blocks++;
+		} else {
+			if (counts_for_quota)
+				quota_data_sub(ctx->qctx, inode, ino,
+					       EXT2_CLUSTER_SIZE(fs->super));
+			if (count == 0) {
+				ext2fs_block_alloc_stats2(fs, blk, -1);
+				ctx->free_blocks += EXT2FS_CLUSTER_RATIO(fs);
+			}
 		}
 		ext2fs_file_acl_block_set(fs, EXT2_INODE(inode), 0);
 	}
@@ -343,7 +521,8 @@ static int release_orphan_inode(e2fsck_t ctx, ext2_ino_t *ino, char *block_buf)
 		return 1;
 
 	if (!inode.i_links_count) {
-		if (ctx->qctx)
+		if (ctx->qctx &&
+		    e2fsck_inode_counts_for_quota(fs, *ino, EXT2_INODE(&inode)))
 			quota_data_inodes(ctx->qctx, &inode, *ino, -1);
 		ext2fs_inode_alloc_stats2(fs, *ino, -1,
 					  LINUX_S_ISDIR(inode.i_mode));

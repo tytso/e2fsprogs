@@ -2945,7 +2945,6 @@ static int has_unaligned_cluster_map(e2fsck_t ctx,
 static void scan_extent_node(e2fsck_t ctx, struct problem_context *pctx,
 			     struct process_block_struct *pb,
 			     blk64_t start_block, blk64_t end_block,
-			     blk64_t eof_block,
 			     ext2_extent_handle_t ehandle,
 			     int try_repairs)
 {
@@ -2954,7 +2953,7 @@ static void scan_extent_node(e2fsck_t ctx, struct problem_context *pctx,
 	unsigned int		i, n;
 	int			is_dir, is_leaf;
 	problem_t		problem;
-	struct ext2_extent_info	info;
+	struct ext2_extent_info	info, e_info;
 	int			failed_csum = 0;
 
 	if (pctx->errcode == EXT2_ET_EXTENT_CSUM_INVALID)
@@ -3003,10 +3002,10 @@ static void scan_extent_node(e2fsck_t ctx, struct problem_context *pctx,
 			problem = PR_1_EXTENT_BAD_START_BLK;
 		else if (extent.e_lblk < start_block)
 			problem = PR_1_OUT_OF_ORDER_EXTENTS;
-		else if ((end_block && last_lblk > end_block) &&
-			 !(last_lblk > eof_block &&
-			   ((extent.e_flags & EXT2_EXTENT_FLAGS_UNINIT) ||
-			    (pctx->inode->i_flags & EXT4_VERITY_FL))))
+		else if ((end_block &&
+			  (is_leaf ? last_lblk : extent.e_lblk) > end_block) ||
+			 (is_leaf && extent.e_len &&
+			  last_lblk >= EXT_MAX_EXTENT_LBLK))
 			problem = PR_1_EXTENT_END_OUT_OF_BOUNDS;
 		else if (is_leaf && extent.e_len == 0)
 			problem = PR_1_EXTENT_LENGTH_ZERO;
@@ -3100,6 +3099,21 @@ report_problem:
 					pctx->str = "ext2fs_extent_fix_parents";
 					return;
 				}
+				/*
+				 * If that was the last entry in a non-root
+				 * node, the node has been released and the
+				 * handle is now in one of its ancestors.
+				 * There is nothing left here to scan, and
+				 * no node whose checksum could be fixed.
+				 */
+				pctx->errcode = ext2fs_extent_get_info(ehandle,
+								       &e_info);
+				if (pctx->errcode) {
+					pctx->str = "ext2fs_extent_get_info";
+					return;
+				}
+				if (e_info.curr_level < info.curr_level)
+					return;
 				pctx->errcode = ext2fs_extent_get(ehandle,
 								  EXT2_EXTENT_CURRENT,
 								  &extent);
@@ -3115,7 +3129,31 @@ report_problem:
 
 		if (!is_leaf) {
 			blk64_t lblk = extent.e_lblk;
+			blk64_t next_end_block = end_block;
 			int next_try_repairs = 1;
+
+			/*
+			 * The entries in the lower node must end before
+			 * the next index entry in this node starts, and
+			 * must not extend past the bound for this node.
+			 * The last index entry in a node has no next
+			 * entry, so the lower node inherits the bound
+			 * for this node, which is none at all for the
+			 * nodes along the right-hand edge of the tree.
+			 * Do not use last_lblk in that case: libext2fs
+			 * derives the length of the last index entry from
+			 * i_size, but blocks can legitimately be mapped
+			 * beyond i_size (for example, by fallocate with
+			 * FALLOC_FL_KEEP_SIZE, or for fs-verity metadata).
+			 * Also ignore a next index entry which does not
+			 * start after this one: its start block is what
+			 * is wrong, and it will be dealt with when we get
+			 * to it.
+			 */
+			if (info.num_entries && extent.e_len &&
+			    last_lblk && last_lblk < EXT_MAX_EXTENT_LBLK &&
+			    (!end_block || last_lblk < end_block))
+				next_end_block = last_lblk;
 
 			blk = extent.e_pblk;
 
@@ -3150,8 +3188,6 @@ report_problem:
 			}
 			/* The next extent should match this index's logical start */
 			if (extent.e_lblk != lblk) {
-				struct ext2_extent_info e_info;
-
 				pctx->errcode = ext2fs_extent_get_info(ehandle,
 								       &e_info);
 				if (pctx->errcode) {
@@ -3173,10 +3209,39 @@ report_problem:
 				}
 			}
 			scan_extent_node(ctx, pctx, pb, extent.e_lblk,
-					 last_lblk, eof_block, ehandle,
+					 next_end_block, ehandle,
 					 next_try_repairs);
 			if (pctx->errcode)
 				return;
+			/*
+			 * If every entry in the lower node was cleared,
+			 * ext2fs_extent_delete() will have released that
+			 * node, removed the index entry which pointed at
+			 * it, and left the handle at this level -- or at
+			 * a higher level, if this node became empty and
+			 * was released in turn.  In that case there is no
+			 * lower node to come back up from and its block
+			 * must not be marked as in use.
+			 */
+			pctx->errcode = ext2fs_extent_get_info(ehandle,
+							       &e_info);
+			if (pctx->errcode) {
+				pctx->str = "ext2fs_extent_get_info";
+				return;
+			}
+			if (e_info.curr_level < info.curr_level)
+				return;
+			if (e_info.curr_level == info.curr_level) {
+				failed_csum = 0;
+				pctx->errcode = ext2fs_extent_get(ehandle,
+							EXT2_EXTENT_CURRENT,
+							&extent);
+				if (pctx->errcode == EXT2_ET_NO_CURRENT_NODE) {
+					pctx->errcode = 0;
+					break;
+				}
+				continue;
+			}
 			pctx->errcode = ext2fs_extent_get(ehandle,
 						  EXT2_EXTENT_UP, &extent);
 			if (pctx->errcode) {
@@ -3352,7 +3417,6 @@ static void check_blocks_extents(e2fsck_t ctx, struct problem_context *pctx,
 	ext2_filsys		fs = ctx->fs;
 	ext2_ino_t		ino = pctx->ino;
 	errcode_t		retval;
-	blk64_t                 eof_lblk;
 	struct ext3_extent_header	*eh;
 
 	/* Check for a proper extent header... */
@@ -3401,9 +3465,7 @@ static void check_blocks_extents(e2fsck_t ctx, struct problem_context *pctx,
 
 	pb->next_lblock = 0;
 
-	eof_lblk = ((EXT2_I_SIZE(inode) + fs->blocksize - 1) >>
-		EXT2_BLOCK_SIZE_BITS(fs->super)) - 1;
-	scan_extent_node(ctx, pctx, pb, 0, 0, eof_lblk, ehandle, 1);
+	scan_extent_node(ctx, pctx, pb, 0, 0, ehandle, 1);
 	if (pctx->errcode &&
 	    fix_problem(ctx, PR_1_EXTENT_ITERATE_FAILURE, pctx)) {
 		pb->num_blocks = 0;
@@ -3608,10 +3670,7 @@ static void check_blocks(e2fsck_t ctx, struct problem_context *pctx,
 		}
 	}
 
-	if (ino != quota_type2inum(PRJQUOTA, fs->super) &&
-	    ino != fs->super->s_orphan_file_inum &&
-	    (ino == EXT2_ROOT_INO || ino >= EXT2_FIRST_INODE(ctx->fs->super)) &&
-	    !(inode->i_flags & EXT4_EA_INODE_FL)) {
+	if (e2fsck_inode_counts_for_quota(fs, ino, inode)) {
 		quota_data_add(ctx->qctx, (struct ext2_inode_large *) inode,
 			       ino,
 			       pb.num_blocks * EXT2_CLUSTER_SIZE(fs->super));

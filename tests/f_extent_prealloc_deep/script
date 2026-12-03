@@ -1,0 +1,144 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+SKIP_GUNZIP="true"
+PASS_ZERO="true"
+FSCK_OPT="-fy -E no_optimize_extents"
+SECOND_FSCK_OPT="-fy -E no_optimize_extents"
+
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -O ^has_journal -o Linux -b 1024 $TMPFILE 1024 > /dev/null 2>&1
+
+# Construct five depth-2 extent files:
+#   deep_full:      naturally grown depth-2 tree (340 discontiguous uninit
+#                   extents past EOF + 2 initialized blocks inside i_size=2048)
+#   deep_sparse:    depth-2 sparse file with i_size=2048 and uninit extents at
+#                   large logical offsets (1000000+)
+#   deep_zero_size: depth-2 file with i_size=0 and uninit preallocated extents
+#   bad_uninit_oob: depth-2 file with a corrupt uninit leaf past EOF that
+#                   exceeds its parent index's next-sibling upper bound
+#   bad_idx_oob:    depth-2 file with a corrupt interior index entry whose
+#                   ei_block exceeds its parent's next-sibling upper bound
+{
+	echo "write /dev/null /deep_full"
+	echo "setb 200 342"
+	echo "extent_open /deep_full"
+	echo "  insert_node 0 2 200"
+	i=0
+	while [ $i -lt 340 ]; do
+		lblk=$((2 + i * 2))
+		pblk=$((202 + i))
+		echo "  insert_node --after --uninit $lblk 1 $pblk"
+		i=$((i + 1))
+	done
+	echo "  extent_close"
+	echo "set_inode_field /deep_full size 2048"
+	echo "set_inode_field /deep_full blocks 696"
+
+	echo "write /dev/null /deep_sparse"
+	echo "setb 600 14"
+	echo "extent_open /deep_sparse"
+	echo "  insert_node 0 2 600"
+	echo "  insert_node --after --uninit 1000000 4 602"
+	echo "  insert_node --after --uninit 2000000 4 606"
+	echo "  insert_node --after --uninit 3000000 4 610"
+	echo "  split"
+	echo "  root"
+	echo "  down"
+	echo "  split"
+	echo "  root"
+	echo "  split"
+	echo "  extent_close"
+	echo "set_inode_field /deep_sparse size 2048"
+	echo "set_inode_field /deep_sparse blocks 34"
+
+	echo "write /dev/null /deep_zero_size"
+	echo "setb 620 16"
+	echo "extent_open /deep_zero_size"
+	echo "  insert_node --uninit 0 4 620"
+	echo "  insert_node --after --uninit 10 4 624"
+	echo "  insert_node --after --uninit 20 4 628"
+	echo "  insert_node --after --uninit 30 4 632"
+	echo "  split"
+	echo "  root"
+	echo "  down"
+	echo "  split"
+	echo "  root"
+	echo "  split"
+	echo "  extent_close"
+	echo "set_inode_field /deep_zero_size blocks 38"
+
+	echo "write /dev/null /bad_uninit_oob"
+	echo "setb 650 2"
+	echo "setb 660 60"
+	echo "setb 730 4"
+	echo "extent_open /bad_uninit_oob"
+	echo "  insert_node 0 2 650"
+	echo "  insert_node --after --uninit 50 4 660"
+	echo "  insert_node --after --uninit 100 4 730"
+	echo "  split"
+	echo "  root"
+	echo "  down"
+	echo "  split"
+	echo "  root"
+	echo "  split"
+	echo "  root"
+	echo "  down"
+	echo "  down"
+	echo "  next_sib"
+	echo "  replace_node --uninit 50 60 660"
+	echo "  extent_close"
+	echo "set_inode_field /bad_uninit_oob size 2048"
+	echo "set_inode_field /bad_uninit_oob blocks 138"
+
+	echo "write /dev/null /bad_idx_oob"
+	echo "setb 750 10"
+	echo "extent_open /bad_idx_oob"
+	echo "  insert_node 0 2 750"
+	echo "  insert_node --after --uninit 50 2 752"
+	echo "  insert_node --after --uninit 80 2 754"
+	echo "  insert_node --after --uninit 100 2 756"
+	echo "  split"
+	echo "  root"
+	echo "  down"
+	echo "  split"
+	echo "  root"
+	echo "  down"
+	echo "  split"
+	echo "  root"
+	echo "  next_sib"
+	echo "  next_sib"
+	echo "  down"
+	echo "  split"
+	echo "  root"
+	echo "  split"
+	echo "  root"
+	echo "  down"
+	echo "  split"
+	echo "  root"
+	echo "  down"
+	echo "  next_sib"
+	echo "  down"
+	echo "  insert_node --after --uninit 70 2 758"
+	echo "  split"
+	echo "  root"
+	echo "  down"
+	echo "  next_sib"
+	echo "  next_sib"
+	echo "  down"
+	echo "  replace_node --uninit 150 2 758"
+	echo "  fix_parents"
+	echo "  extent_close"
+	echo "set_inode_field /bad_idx_oob size 2048"
+	echo "set_inode_field /bad_idx_oob blocks 34"
+
+	echo "q"
+} | $DEBUGFS -w $TMPFILE > /dev/null 2>&1
+
+AFTER_CMD='{ echo "deep_full block count:"; $DEBUGFS -R "blocks /deep_full" $TMPFILE 2>/dev/null | wc -w | tr -d " "; for f in /deep_sparse /deep_zero_size /bad_uninit_oob /bad_idx_oob; do echo "blocks $f:"; $DEBUGFS -R "blocks $f" $TMPFILE 2>/dev/null; done; } | sed -f $cmd_dir/filter.sed > $test_name.0.log'
+
+. $cmd_dir/run_e2fsck
+
+unset i lblk pblk

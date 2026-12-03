@@ -1,0 +1,175 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+DATA4=$test_name.d4.tmp
+DATA8=$test_name.d8.tmp
+DATA12=$test_name.d12.tmp
+EA_DATA=$test_name.ea.tmp
+
+dd if=/dev/zero bs=4k count=4 2>/dev/null | tr '\0' 'x' > $DATA4
+dd if=/dev/zero bs=4k count=8 2>/dev/null | tr '\0' 'y' > $DATA8
+dd if=/dev/zero bs=4k count=12 2>/dev/null | tr '\0' 'z' > $DATA12
+dd if=/dev/zero bs=600 count=1 2>/dev/null | tr '\0' 'v' > $EA_DATA
+
+rm -f $OUT.new
+
+echo "=== 3-way shared cluster delete ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 4096 -O bigalloc,quota,^has_journal -C 16384 $TMPFILE 4M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4 f1
+set_inode_field f1 mode 0100644
+set_inode_field f1 mtime 1000000000
+write $DATA4 f2
+set_inode_field f2 mode 0100644
+set_inode_field f2 mtime 1000000000
+write $DATA4 f3
+set_inode_field f3 mode 0100644
+set_inode_field f3 mtime 1000000000
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+P1=$($DEBUGFS -R "bmap f1 0" $TMPFILE 2>/dev/null)
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+extent_open f2
+root
+replace_node 0 4 $P1
+extent_close
+extent_open f3
+root
+replace_node 0 4 $P1
+extent_close
+quit
+EOF
+# Delete f1 (n=don't clone, y=delete), then clone f2 (y), accept rest (y)
+printf "nyyyyyyyyyyy\n" | E2FSCK_FORCE_INTERACTIVE=y $FSCK -f -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== partial dup cluster and unaligned partial non-dup cluster delete ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 4096 -O bigalloc,quota,^has_journal -C 16384 $TMPFILE 4M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4 f1
+set_inode_field f1 mode 0100644
+set_inode_field f1 mtime 1000000000
+write $DATA8 f2
+set_inode_field f2 mode 0100644
+set_inode_field f2 mtime 1000000000
+punch f2 4 4
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+P1=$($DEBUGFS -R "bmap f1 0" $TMPFILE 2>/dev/null)
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+extent_open f2
+root
+replace_node 0 1 $P1
+extent_close
+quit
+EOF
+# Skip f1 (n, n), delete f2 (n, y), accept rest (y)
+printf "nnnyyyyyyyyy\n" | E2FSCK_FORCE_INTERACTIVE=y $FSCK -f -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== dup xattr block delete ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 4096 -O bigalloc,quota,^has_journal -C 16384 $TMPFILE 4M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4 f1
+set_inode_field f1 mode 0100644
+set_inode_field f1 mtime 1000000000
+write $DATA4 f2
+set_inode_field f2 mode 0100644
+set_inode_field f2 mtime 1000000000
+ea_set -f $EA_DATA f2 user.big
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+EA=$($DEBUGFS -R "stat f2" $TMPFILE 2>/dev/null | awk '/File ACL:/{print $3}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+extent_open f1
+root
+replace_node 0 1 $EA
+extent_close
+quit
+EOF
+# Skip f1 (n, n), delete f2 (n, y), accept rest (y)
+printf "nnnyyyyyyyyy\n" | E2FSCK_FORCE_INTERACTIVE=y $FSCK -f -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== shared xattr block and dup extent tree block delete ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 4096 -O bigalloc,quota,^has_journal -C 16384 $TMPFILE 4M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA12 f1
+set_inode_field f1 mode 0100644
+set_inode_field f1 mtime 1000000000
+punch f1 4 7
+extent_open f1
+root
+split
+extent_close
+ea_set -f $EA_DATA f1 user.big
+write $DATA4 f2
+set_inode_field f2 mode 0100644
+set_inode_field f2 mtime 1000000000
+write $DATA4 f3
+set_inode_field f3 mode 0100644
+set_inode_field f3 mtime 1000000000
+quit
+EOF
+EA=$($DEBUGFS -R "stat f1" $TMPFILE 2>/dev/null | awk '/File ACL:/{print $3}')
+$DEBUGFS -w -R "set_inode_field f3 file_acl $EA" $TMPFILE > /dev/null 2>&1
+printf '\002\000\000\000' | dd of=$TMPFILE bs=1 seek=$((EA * 4096 + 4)) conv=notrunc 2>/dev/null
+$FSCK -fy -E no_optimize_extents $TMPFILE > /dev/null 2>&1
+ETB=$($DEBUGFS -R "ex f1" $TMPFILE 2>/dev/null | awk 'NR==2{gsub(/[ ]*\/[ ]*/, "/"); gsub(/[ ]*-[ ]*/, "-"); print $4}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+extent_open f2
+root
+replace_node 0 1 $ETB
+extent_close
+quit
+EOF
+# Delete f1 (n, y), accept rest (y)
+printf "nyyyyyyyyyyy\n" | E2FSCK_FORCE_INTERACTIVE=y $FSCK -f -E no_optimize_extents -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $DATA4 $DATA8 $DATA12 $EA_DATA $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP DATA4 DATA8 DATA12 EA_DATA P1 EA ETB status

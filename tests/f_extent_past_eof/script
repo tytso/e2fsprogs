@@ -1,0 +1,96 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+SKIP_GUNZIP="true"
+FSCK_OPT="-fy -E fixes_only"
+SECOND_FSCK_OPT="-fy -E fixes_only"
+
+# i_size does not limit the logical blocks which the extent tree may
+# map, no matter how deep the extent tree is.
+#
+#   prealloc: two blocks of data followed by unwritten extents past
+#             i_size, as left behind by fallocate(2) with
+#             FALLOC_FL_KEEP_SIZE, with an interior node below the
+#             root of the extent tree.  This is a valid file, so
+#             e2fsck must not complain about it.
+#
+#   written:  written extents past i_size in a leaf block.  e2fsck
+#             should fix i_size, as it does when the extents are in
+#             the inode, rather than throwing away the blocks.
+#
+#   dup_idx:  unwritten extents past i_size under an index entry whose
+#             next sibling has the same starting logical block.  e2fsck
+#             should fix the bad sibling's key without clearing the
+#             valid extents under the earlier entry.
+
+dd if=/dev/zero of=$TMPFILE bs=1k count=256 > /dev/null 2>&1
+$MKE2FS -Ft ext4 -o Linux -b 1024 $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF  > /dev/null 2>&1
+write /dev/null prealloc
+write /dev/null written
+write /dev/null dup_idx
+setb 100 2
+setb 110 30
+setb 150 2
+setb 160 10
+setb 180 2
+setb 190 12
+extent_open prealloc
+  insert_node 0 2 100
+  insert_node --after --uninit 10 10 110
+  insert_node --after --uninit 20 10 120
+  insert_node --after --uninit 30 10 130
+  split
+  down
+  split
+  root
+  split
+  extent_close
+extent_open written
+  insert_node 0 2 150
+  insert_node --after 10 10 160
+  split
+  extent_close
+extent_open dup_idx
+  insert_node 0 2 180
+  insert_node --after --uninit 20 4 190
+  insert_node --after --uninit 30 4 194
+  insert_node --after --uninit 40 4 198
+  split
+  root
+  down
+  split
+  root
+  next_sib
+  down
+  split
+  extent_close
+set_inode_field prealloc i_size 2048
+set_inode_field prealloc i_blocks 70
+set_inode_field written i_size 2048
+set_inode_field written i_blocks 26
+set_inode_field dup_idx i_size 2048
+set_inode_field dup_idx i_blocks 34
+set_bg 0 free_blocks_count 164
+set_bg 0 bg_checksum calc
+set_super_value free_blocks_count 164
+q
+EOF
+
+pb=$($DEBUGFS -R "ex dup_idx" $TMPFILE 2>/dev/null |
+	awk '$1 == "0/" && $2 == "1" && $3 == "3/" { print $8 }')
+$DEBUGFS -w $TMPFILE << EOF  > /dev/null 2>&1
+extent_open dup_idx
+  root
+  next_sib
+  next_sib
+  replace_node 30 1 $pb
+  extent_close
+q
+EOF
+
+. $cmd_dir/run_e2fsck
+
+unset pb

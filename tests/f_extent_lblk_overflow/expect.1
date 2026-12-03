@@ -1,0 +1,37 @@
+Pass 1: Checking inodes, blocks, and sizes
+Inode 12, end of extent exceeds allowed value
+	(logical block 4294967280, physical block 100, len 32)
+Clear? yes
+
+Inode 12, i_size is 4398046511104, should be 0.  Fix? yes
+
+Inode 12, i_blocks is 64, should be 0.  Fix? yes
+
+Inode 13, end of extent exceeds allowed value
+	(logical block 4294967280, physical block 140, len 16)
+Clear? yes
+
+Inode 13, i_size is 4398046511104, should be 0.  Fix? yes
+
+Inode 13, i_blocks is 32, should be 0.  Fix? yes
+
+Pass 2: Checking directory structure
+Filesystem contains large files, but lacks LARGE_FILE flag in superblock.
+Fix? yes
+
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -(100--131) -(140--155)
+Fix? yes
+
+Free blocks count wrong for group #0 (166, counted=214).
+Fix? yes
+
+Free blocks count wrong (166, counted=214).
+Fix? yes
+
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 14/32 files (0.0% non-contiguous), 42/256 blocks
+Exit status is 1
