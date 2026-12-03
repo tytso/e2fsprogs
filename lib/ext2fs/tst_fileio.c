@@ -874,6 +874,236 @@ static void test_set_size_buffer_coherency(void)
 	printf("test_set_size_buffer_coherency: completed\n");
 }
 
+/*
+ * Suite 7: Inline-data read bounds, sparse zero-fill, and 64-bit i_size
+ */
+static void test_inline_data_read_bounds(void)
+{
+	ext2_filsys		fs = NULL;
+	struct ext2_inode	inode;
+	ext2_file_t		file = NULL;
+	unsigned char		rbuf[1024];
+	unsigned char		prefix[6];
+	unsigned char		pattern[60];
+	unsigned int		written = 0, got = 0;
+	unsigned int		total = 0, chunks = 0;
+	__u64			pos = 0;
+	int			i;
+	errcode_t		retval;
+
+	setup_fs(&fs, 512, 64);
+
+	/*
+	 * Part A: Reading a small inline-data file with a buffer larger than
+	 * i_size must stop at i_size, preserve caller bytes beyond got,
+	 * return 0 at EOF, and treat wanted == 0 as a no-op.
+	 */
+	init_reg_inode(fs, 12, EXT4_INLINE_DATA_FL, &inode);
+	retval = ext2fs_inline_data_init(fs, 12);
+	check_err("a_inline_init", retval, 0);
+	retval = ext2fs_file_open(fs, 12, EXT2_FILE_WRITE, &file);
+	check_err("a_inline_open_rw", retval, 0);
+	retval = ext2fs_file_write(file, "hello\n", 6, &written);
+	check_err("a_inline_write_6", retval, 0);
+	check_u64("a_inline_written_6", written, 6);
+	retval = ext2fs_file_close(file);
+	check_err("a_inline_close_rw", retval, 0);
+
+	retval = ext2fs_file_open(fs, 12, 0, &file);
+	check_err("a_inline_open_ro", retval, 0);
+	memset(rbuf, 0xEE, sizeof(rbuf));
+	retval = ext2fs_file_read(file, rbuf, sizeof(rbuf), &got);
+	check_err("a_inline_read_1024", retval, 0);
+	check_u64("a_inline_got_6", got, 6);
+	check_u64("a_inline_data_match", memcmp(rbuf, "hello\n", 6) == 0, 1);
+	check_u64("a_inline_tail_untouched",
+		  mem_is_filled(rbuf + 6, 0xEE, sizeof(rbuf) - 6), 1);
+
+	retval = ext2fs_file_read(file, rbuf, sizeof(rbuf), &got);
+	check_err("a_inline_read_eof", retval, 0);
+	check_u64("a_inline_eof_got_0", got, 0);
+
+	retval = ext2fs_file_llseek(file, 0, EXT2_SEEK_SET, NULL);
+	check_err("a_inline_seek_0", retval, 0);
+	got = 999;
+	retval = ext2fs_file_read(file, NULL, 0, &got);
+	check_err("a_inline_read_zero", retval, 0);
+	check_u64("a_inline_zero_got_0", got, 0);
+	retval = ext2fs_file_llseek(file, 0, EXT2_SEEK_CUR, &pos);
+	check_err("a_inline_tell_0", retval, 0);
+	check_u64("a_inline_pos_0", pos, 0);
+	retval = ext2fs_file_close(file);
+	check_err("a_inline_close_ro", retval, 0);
+
+	/*
+	 * Part B: Sparse inline-data file with i_size beyond 3 * blocksize
+	 * must zero-fill past inline data without reading past file->buf.
+	 */
+	init_reg_inode(fs, 13, EXT4_INLINE_DATA_FL, &inode);
+	retval = ext2fs_inline_data_init(fs, 13);
+	check_err("b_inline_init", retval, 0);
+	memcpy(prefix, "prefix", sizeof(prefix));
+	retval = ext2fs_inline_data_set(fs, 13, NULL, prefix, sizeof(prefix));
+	check_err("b_inline_set_prefix", retval, 0);
+	retval = ext2fs_read_inode(fs, 13, &inode);
+	check_err("b_read_inode", retval, 0);
+	retval = ext2fs_inode_size_set(fs, &inode, 8192);
+	check_err("b_set_isize_8192", retval, 0);
+	retval = ext2fs_write_inode(fs, 13, &inode);
+	check_err("b_write_inode", retval, 0);
+
+	retval = ext2fs_file_open(fs, 13, 0, &file);
+	check_err("b_open_ro", retval, 0);
+	for (i = 0; i < 16; i++) {
+		memset(rbuf, 0xAA, sizeof(rbuf));
+		retval = ext2fs_file_read(file, rbuf, sizeof(rbuf), &got);
+		check_err("b_seq_read", retval, 0);
+		if (retval || got == 0)
+			break;
+		check_u64("b_seq_got_1024", got, 1024);
+		if (chunks == 0) {
+			check_u64("b_seq_prefix",
+				  memcmp(rbuf, "prefix", 6) == 0, 1);
+			check_u64("b_seq_chunk0_zero",
+				  mem_is_filled(rbuf + 6, 0, 1024 - 6), 1);
+		} else {
+			check_u64("b_seq_chunk_zero",
+				  mem_is_filled(rbuf, 0, 1024), 1);
+		}
+		total += got;
+		chunks++;
+	}
+	check_u64("b_seq_chunks", chunks, 8);
+	check_u64("b_seq_total", total, 8192);
+	check_u64("b_seq_eof_got", got, 0);
+
+	retval = ext2fs_file_llseek(file, 4096, EXT2_SEEK_SET, NULL);
+	check_err("b_seek_4096", retval, 0);
+	memset(rbuf, 0xDD, sizeof(rbuf));
+	retval = ext2fs_file_read(file, rbuf, sizeof(rbuf), &got);
+	check_err("b_read_4096", retval, 0);
+	check_u64("b_got_4096", got, 1024);
+	check_u64("b_zero_4096", mem_is_filled(rbuf, 0, 1024), 1);
+
+	retval = ext2fs_file_llseek(file, 8000, EXT2_SEEK_SET, NULL);
+	check_err("b_seek_8000", retval, 0);
+	memset(rbuf, 0xDD, sizeof(rbuf));
+	retval = ext2fs_file_read(file, rbuf, sizeof(rbuf), &got);
+	check_err("b_read_8000", retval, 0);
+	check_u64("b_got_8000", got, 192);
+	check_u64("b_zero_8000", mem_is_filled(rbuf, 0, 192), 1);
+	check_u64("b_tail_8000",
+		  mem_is_filled(rbuf + 192, 0xDD, sizeof(rbuf) - 192), 1);
+
+	retval = ext2fs_file_llseek(file, 10000, EXT2_SEEK_SET, NULL);
+	check_err("b_seek_10000", retval, 0);
+	retval = ext2fs_file_read(file, rbuf, sizeof(rbuf), &got);
+	check_err("b_read_10000", retval, 0);
+	check_u64("b_got_10000", got, 0);
+
+	retval = ext2fs_file_close(file);
+	check_err("b_close_ro", retval, 0);
+
+	/*
+	 * Part C: Chunked sub-inline reads crossing inline data size (60)
+	 * and ending cleanly at i_size (100).
+	 */
+	init_reg_inode(fs, 14, EXT4_INLINE_DATA_FL, &inode);
+	retval = ext2fs_inline_data_init(fs, 14);
+	check_err("c_inline_init", retval, 0);
+	for (i = 0; i < (int) sizeof(pattern); i++)
+		pattern[i] = (unsigned char) (0x41 + (i % 26));
+	retval = ext2fs_inline_data_set(fs, 14, NULL, pattern, sizeof(pattern));
+	check_err("c_inline_set_60", retval, 0);
+	retval = ext2fs_read_inode(fs, 14, &inode);
+	check_err("c_read_inode", retval, 0);
+	retval = ext2fs_inode_size_set(fs, &inode, 100);
+	check_err("c_set_isize_100", retval, 0);
+	retval = ext2fs_write_inode(fs, 14, &inode);
+	check_err("c_write_inode", retval, 0);
+
+	retval = ext2fs_file_open(fs, 14, 0, &file);
+	check_err("c_open_ro", retval, 0);
+
+	memset(rbuf, 0xCC, 32);
+	retval = ext2fs_file_read(file, rbuf, 32, &got);
+	check_err("c_read_1", retval, 0);
+	check_u64("c_got_1", got, 32);
+	check_u64("c_data_1", memcmp(rbuf, pattern, 32) == 0, 1);
+
+	memset(rbuf, 0xCC, 32);
+	retval = ext2fs_file_read(file, rbuf, 32, &got);
+	check_err("c_read_2", retval, 0);
+	check_u64("c_got_2", got, 32);
+	check_u64("c_data_2", memcmp(rbuf, pattern + 32, 28) == 0, 1);
+	check_u64("c_zero_2", mem_is_filled(rbuf + 28, 0, 4), 1);
+
+	memset(rbuf, 0xCC, 32);
+	retval = ext2fs_file_read(file, rbuf, 32, &got);
+	check_err("c_read_3", retval, 0);
+	check_u64("c_got_3", got, 32);
+	check_u64("c_zero_3", mem_is_filled(rbuf, 0, 32), 1);
+
+	memset(rbuf, 0xCC, 32);
+	retval = ext2fs_file_read(file, rbuf, 32, &got);
+	check_err("c_read_4", retval, 0);
+	check_u64("c_got_4", got, 4);
+	check_u64("c_zero_4", mem_is_filled(rbuf, 0, 4), 1);
+	check_u64("c_tail_4", mem_is_filled(rbuf + 4, 0xCC, 28), 1);
+
+	retval = ext2fs_file_read(file, rbuf, 32, &got);
+	check_err("c_read_5_eof", retval, 0);
+	check_u64("c_got_5_eof", got, 0);
+
+	retval = ext2fs_file_close(file);
+	check_err("c_close_ro", retval, 0);
+
+	/*
+	 * Part D: > 4 GiB sparse inline-data file verifies 64-bit clamping
+	 * of (isize - file->pos), including when its low 32 bits are 0.
+	 */
+	init_reg_inode(fs, 15, EXT4_INLINE_DATA_FL, &inode);
+	retval = ext2fs_inline_data_init(fs, 15);
+	check_err("d_inline_init", retval, 0);
+	retval = ext2fs_read_inode(fs, 15, &inode);
+	check_err("d_read_inode", retval, 0);
+	retval = ext2fs_inode_size_set(fs, &inode, (1ULL << 32) + 100);
+	check_err("d_set_isize_4g", retval, 0);
+	retval = ext2fs_write_inode(fs, 15, &inode);
+	check_err("d_write_inode", retval, 0);
+
+	retval = ext2fs_file_open(fs, 15, 0, &file);
+	check_err("d_open_ro", retval, 0);
+
+	retval = ext2fs_file_llseek(file, 100, EXT2_SEEK_SET, NULL);
+	check_err("d_seek_100", retval, 0);
+	memset(rbuf, 0xBB, 512);
+	retval = ext2fs_file_read(file, rbuf, 512, &got);
+	check_err("d_read_100", retval, 0);
+	check_u64("d_got_100", got, 512);
+	check_u64("d_zero_100", mem_is_filled(rbuf, 0, 512), 1);
+
+	retval = ext2fs_file_llseek(file, (1ULL << 32) + 50,
+				    EXT2_SEEK_SET, NULL);
+	check_err("d_seek_tail", retval, 0);
+	memset(rbuf, 0xBB, 512);
+	retval = ext2fs_file_read(file, rbuf, 512, &got);
+	check_err("d_read_tail", retval, 0);
+	check_u64("d_got_tail", got, 50);
+	check_u64("d_zero_tail", mem_is_filled(rbuf, 0, 50), 1);
+	check_u64("d_untouched_tail", mem_is_filled(rbuf + 50, 0xBB, 462), 1);
+
+	retval = ext2fs_file_read(file, rbuf, 512, &got);
+	check_err("d_read_eof", retval, 0);
+	check_u64("d_got_eof", got, 0);
+
+	retval = ext2fs_file_close(file);
+	check_err("d_close_ro", retval, 0);
+
+	teardown_fs(&fs);
+	printf("test_inline_data_read_bounds: completed\n");
+}
+
 int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 {
 	add_error_table(&et_ext2_error_table);
@@ -884,6 +1114,7 @@ int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 	test_inline_data_fileio();
 	test_share_dup_dedup();
 	test_set_size_buffer_coherency();
+	test_inline_data_read_bounds();
 
 	if (test_fail == 0)
 		printf("libext2fs fileio unit tests passed!\n");
