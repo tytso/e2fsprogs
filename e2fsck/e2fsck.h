@@ -319,6 +319,7 @@ struct e2fsck_struct {
 
 	ext2_refcount_t	refcount;
 	ext2_refcount_t refcount_extra;
+	ext2_refcount_t orphan_ea_refcount;
 
 	/*
 	 * Quota blocks and inodes to be charged for each ea block.

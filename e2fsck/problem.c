@@ -1319,6 +1319,12 @@ static struct e2fsck_problem problem_table[] = {
 	  N_("@i %i references EA inode but @S is missing EA_INODE feature\n"),
 	  PROMPT_FIX, PR_PREEN_OK, 0, 0, 0 },
 
+	/* Extended attribute block has reference count incorrect due to
+	 * deferred unlinked orphan inodes */
+	{ PR_1_ORPHAN_EXTATTR_REFCOUNT,
+	  N_("@a @b %b has reference count %r, @s %N.  "),
+	  PROMPT_FIX, PR_PREEN_OK, 0, 0, 0 },
+
 	/* Pass 1b errors */
 
 	/* Pass 1B: Rescan for duplicate/bad blocks */

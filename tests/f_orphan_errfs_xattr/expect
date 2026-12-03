@@ -1,0 +1,131 @@
+=== 1. Live file + 2 unlinked deferred orphans sharing external EA block (h_refcount=3) ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Extended attribute block 23 has reference count 3, should be 1.  FIXED.
+test_filesys: Clearing orphaned inode 13 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: Clearing orphaned inode 14 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: 12/32 files (8.3% non-contiguous), 32/256 blocks
+Exit status is 1
+Extended attributes:
+  user.big (200)
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/32 files (8.3% non-contiguous), 32/256 blocks
+Exit status is 0
+=== 2. Unlinked deferred orphan as sole owner of external EA block (h_refcount=1) ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Clearing orphaned inode 12 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: 11/32 files (0.0% non-contiguous), 27/256 blocks
+Exit status is 1
+sole EA block: Block X not in use
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 11/32 files (0.0% non-contiguous), 27/256 blocks
+Exit status is 0
+=== 3. Unlinked orphan i_file_acl colliding with live file data block ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Clearing orphaned inode 13 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: 12/32 files (8.3% non-contiguous), 31/256 blocks
+Exit status is 1
+live_d data intact: ok
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/32 files (8.3% non-contiguous), 31/256 blocks
+Exit status is 0
+=== 4. Genuine EA refcount corruption exceeding orphan_refs still halts -p ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Extended attribute block 23 has reference count 3, should be 1.  
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+Pass 1: Checking inodes, blocks, and sizes
+Extended attribute block 23 has reference count 3, should be 1.  Fix? yes
+
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -(24--27)
+Fix? yes
+
+Free blocks count wrong for group #0 (216, counted=220).
+Fix? yes
+
+Free blocks count wrong (216, counted=220).
+Fix? yes
+
+Inode bitmap differences:  -13
+Fix? yes
+
+Free inodes count wrong for group #0 (18, counted=19).
+Fix? yes
+
+Free inodes count wrong (18, counted=19).
+Fix? yes
+
+Clearing orphaned inode 13 (uid=0, gid=0, mode=0100644, size=4096)
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 13/32 files (7.7% non-contiguous), 36/256 blocks
+Exit status is 1
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/32 files (7.7% non-contiguous), 36/256 blocks
+Exit status is 0
+=== 5. Stale already-deleted inode in orphan_file does not mask PR_1_EXTATTR_REFCOUNT ===
+test_filesys: Extended attribute block 1150 has reference count 2, should be 1.  
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+Pass 1: Checking inodes, blocks, and sizes
+Extended attribute block 1150 has reference count 2, should be 1.  Fix? yes
+
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -(1151--1154)
+Fix? yes
+
+Free blocks count wrong for group #0 (893, counted=897).
+Fix? yes
+
+Free blocks count wrong (893, counted=897).
+Fix? yes
+
+Inode bitmap differences:  -14
+Fix? yes
+
+Free inodes count wrong for group #0 (242, counted=243).
+Fix? yes
+
+Free inodes count wrong (242, counted=243).
+Fix? yes
+
+Orphan file (inode 12) block 0 is not clean.
+Clear? yes
+
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 13/256 files (7.7% non-contiguous), 1151/2048 blocks
+Exit status is 1
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/256 files (7.7% non-contiguous), 1151/2048 blocks
+Exit status is 0

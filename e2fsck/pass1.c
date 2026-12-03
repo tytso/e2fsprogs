@@ -1541,8 +1541,43 @@ void e2fsck_pass1(e2fsck_t ctx)
 			}
 		} else if ((ino >= EXT2_FIRST_INODE(fs->super)) &&
 			   !quota_inum_is_reserved(fs, ino)) {
-			if (!is_deferred_unlinked && !inode->i_dtime &&
-			    inode->i_mode) {
+			if (is_deferred_unlinked) {
+				if (!failed_csum &&
+				    ext2fs_has_feature_xattr(fs->super)) {
+					blk64_t ea_blk =
+						ext2fs_file_acl_block(fs,
+								      inode);
+
+					if (ea_blk >= fs->super->s_first_data_block &&
+					    ea_blk < ext2fs_blocks_count(fs->super)) {
+						if (!ctx->orphan_ea_refcount) {
+							pctx.errcode =
+								ea_refcount_create(0,
+									&ctx->orphan_ea_refcount);
+							if (pctx.errcode) {
+								pctx.num = 5;
+								fix_problem(ctx,
+									PR_1_ALLOCATE_REFCOUNT,
+									&pctx);
+								ctx->flags |= E2F_FLAG_ABORT;
+								goto endit;
+							}
+						}
+						pctx.errcode =
+							ea_refcount_increment(
+								ctx->orphan_ea_refcount,
+								ea_blk, 0);
+						if (pctx.errcode) {
+							pctx.num = 5;
+							fix_problem(ctx,
+								PR_1_ALLOCATE_REFCOUNT,
+								&pctx);
+							ctx->flags |= E2F_FLAG_ABORT;
+							goto endit;
+						}
+					}
+				}
+			} else if (!inode->i_dtime && inode->i_mode) {
 				if (fix_problem(ctx,
 					    PR_1_ZERO_DTIME, &pctx)) {
 					ext2fs_set_dtime(fs, inode);
@@ -2115,6 +2150,11 @@ void e2fsck_pass1(e2fsck_t ctx)
 		ctx->refcount_extra = 0;
 	}
 
+	if (ctx->orphan_ea_refcount) {
+		ea_refcount_free(ctx->orphan_ea_refcount);
+		ctx->orphan_ea_refcount = 0;
+	}
+
 	if (ctx->ea_block_quota_blocks) {
 		ea_refcount_free(ctx->ea_block_quota_blocks);
 		ctx->ea_block_quota_blocks = 0;
@@ -2478,6 +2518,7 @@ static void adjust_extattr_refcount(e2fsck_t ctx, ext2_refcount_t refcount,
 	blk64_t				blk;
 	__u32				should_be;
 	ea_value_t			count;
+	problem_t			problem;
 
 	clear_problem_context(&pctx);
 
@@ -2496,7 +2537,17 @@ static void adjust_extattr_refcount(e2fsck_t ctx, ext2_refcount_t refcount,
 		pctx.blkcount = header->h_refcount;
 		should_be = header->h_refcount + adjust_sign * (int)count;
 		pctx.num = should_be;
-		if (fix_problem(ctx, PR_1_EXTATTR_REFCOUNT, &pctx)) {
+		problem = PR_1_EXTATTR_REFCOUNT;
+		if (adjust_sign == -1 && ctx->orphan_ea_refcount &&
+		    count > 0) {
+			ea_value_t orphan_refs = 0;
+
+			ea_refcount_fetch(ctx->orphan_ea_refcount, blk,
+					  &orphan_refs);
+			if (orphan_refs == count)
+				problem = PR_1_ORPHAN_EXTATTR_REFCOUNT;
+		}
+		if (fix_problem(ctx, problem, &pctx)) {
 			header->h_refcount = should_be;
 			pctx.errcode = ext2fs_write_ext_attr3(fs, blk,
 							     block_buf,

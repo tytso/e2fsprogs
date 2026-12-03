@@ -1,0 +1,255 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+DATA4K=$test_name.4k.tmp
+DATAL=$test_name.L.tmp
+EA_VAL=$test_name.ea.tmp
+DUMP_TMP=$test_name.dump.tmp
+ORPH_BLK_TMP=$test_name.oblk.tmp
+CRC_IN=$test_name.crc.tmp
+
+dd if=/dev/zero bs=1k count=4 2>/dev/null | tr '\0' 'X' > $DATA4K
+dd if=/dev/zero bs=1k count=4 2>/dev/null | tr '\0' 'L' > $DATAL
+dd if=/dev/zero bs=200 count=1 2>/dev/null | tr '\0' 'v' > $EA_VAL
+rm -f $OUT.new
+
+write_le32() {
+	v=$1
+	b0=$((v & 255))
+	b1=$(((v >> 8) & 255))
+	b2=$(((v >> 16) & 255))
+	b3=$(((v >> 24) & 255))
+	printf "\\$(printf '%03o' $b0)\\$(printf '%03o' $b1)\\$(printf '%03o' $b2)\\$(printf '%03o' $b3)"
+}
+
+write_orphan_block_csum() {
+	img=$1
+	orphan_ino=$2
+	orphan_gen=$3
+	pblk=$4
+	ino1=$5
+
+	dd if=$img of=$ORPH_BLK_TMP bs=1024 skip=$pblk count=1 2>/dev/null
+	write_le32 $ino1 | dd of=$ORPH_BLK_TMP bs=1 seek=0 conv=notrunc 2>/dev/null
+	{
+		dd if=$img bs=1 skip=1128 count=16 2>/dev/null
+		write_le32 $orphan_ino
+		write_le32 $orphan_gen
+		write_le32 $pblk
+		write_le32 0
+		dd if=$ORPH_BLK_TMP bs=1 count=1016 2>/dev/null
+	} > $CRC_IN
+	crc=$($CRCSUM $CRC_IN)
+	write_le32 $crc | dd of=$ORPH_BLK_TMP bs=1 seek=1020 conv=notrunc 2>/dev/null
+	dd if=$ORPH_BLK_TMP of=$img bs=1024 seek=$pblk count=1 conv=notrunc 2>/dev/null
+}
+
+echo "=== 1. Live file + 2 unlinked deferred orphans sharing external EA block (h_refcount=3) ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O metadata_csum,^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K live_ea
+set_inode_field live_ea mode 0100644
+ea_set -f $EA_VAL live_ea user.big
+write $DATA4K orph1
+set_inode_field orph1 mode 0100644
+write $DATA4K orph2
+set_inode_field orph2 mode 0100644
+quit
+EOF
+EA_BLK=$($DEBUGFS -R "stat live_ea" $TMPFILE 2>/dev/null | awk '/File ACL:/{print $3; exit}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field orph1 file_acl $EA_BLK
+set_inode_field orph2 file_acl $EA_BLK
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field orph1 links_count 0
+set_inode_field orph1 dtime 14
+unlink orph1
+set_inode_field orph2 links_count 0
+set_inode_field orph2 dtime 0
+unlink orph2
+set_super_value last_orphan 13
+set_super_value state 2
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$DEBUGFS -R "ea_list live_ea" $TMPFILE >> $OUT.new 2>&1
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 2. Unlinked deferred orphan as sole owner of external EA block (h_refcount=1) ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O metadata_csum,^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K sole_ea
+set_inode_field sole_ea mode 0100644
+ea_set -f $EA_VAL sole_ea user.big
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+EA_BLK=$($DEBUGFS -R "stat sole_ea" $TMPFILE 2>/dev/null | awk '/File ACL:/{print $3; exit}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field sole_ea links_count 0
+set_inode_field sole_ea dtime 0
+unlink sole_ea
+set_super_value last_orphan 12
+set_super_value state 2
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+echo "sole EA block: $($DEBUGFS -R "testb $EA_BLK" $TMPFILE 2>/dev/null | sed "s/Block $EA_BLK/Block X/")" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 3. Unlinked orphan i_file_acl colliding with live file data block ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O metadata_csum,^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATAL live_d
+set_inode_field live_d mode 0100644
+write $DATA4K col_orph
+set_inode_field col_orph mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+LIVE_BLK=$($DEBUGFS -R "bmap live_d 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field col_orph file_acl $LIVE_BLK
+set_inode_field col_orph links_count 0
+set_inode_field col_orph dtime 0
+unlink col_orph
+set_super_value last_orphan 13
+set_super_value state 2
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$DEBUGFS -R "dump live_d $DUMP_TMP" $TMPFILE > /dev/null 2>&1
+if cmp -s $DATAL $DUMP_TMP; then
+	echo "live_d data intact: ok" >> $OUT.new
+else
+	echo "live_d data CORRUPTED" >> $OUT.new
+fi
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 4. Genuine EA refcount corruption exceeding orphan_refs still halts -p ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O metadata_csum,^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K live_ea
+set_inode_field live_ea mode 0100644
+ea_set -f $EA_VAL live_ea user.big
+write $DATA4K orph1
+set_inode_field orph1 mode 0100644
+write $DATA4K extra_f
+set_inode_field extra_f mode 0100644
+quit
+EOF
+EA_BLK=$($DEBUGFS -R "stat live_ea" $TMPFILE 2>/dev/null | awk '/File ACL:/{print $3; exit}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field orph1 file_acl $EA_BLK
+set_inode_field extra_f file_acl $EA_BLK
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+# Unlink orph1 (1 deferred orphan ref) and drop extra_f's file_acl without
+# decrementing h_refcount -> count=2 > orphan_refs=1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field orph1 links_count 0
+set_inode_field orph1 dtime 0
+unlink orph1
+set_inode_field extra_f file_acl 0
+set_inode_field extra_f blocks 8
+set_super_value last_orphan 13
+set_super_value state 2
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 5. Stale already-deleted inode in orphan_file does not mask PR_1_EXTATTR_REFCOUNT ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O orphan_file,metadata_csum,^metadata_csum_seed $TMPFILE 2M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K live_ea
+set_inode_field live_ea mode 0100644
+ea_set -f $EA_VAL live_ea user.big
+write $DATA4K stale_del
+set_inode_field stale_del mode 0100644
+quit
+EOF
+EA_BLK=$($DEBUGFS -R "stat live_ea" $TMPFILE 2>/dev/null | awk '/File ACL:/{print $3; exit}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field stale_del file_acl $EA_BLK
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+ORPHAN_INO=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Orphan file inode:/{print $4}')
+ORPHAN_GEN=$($DEBUGFS -R "stat <$ORPHAN_INO>" $TMPFILE 2>/dev/null | awk '/Generation:/{print $2}')
+ORPHAN_B0=$($DEBUGFS -R "bmap <$ORPHAN_INO> 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+I_STALE=$($DEBUGFS -R "stat stale_del" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field stale_del links_count 0
+set_inode_field stale_del dtime 1600000000
+unlink stale_del
+feature orphan_present
+set_super_value state 2
+quit
+EOF
+write_orphan_block_csum $TMPFILE $ORPHAN_INO $ORPHAN_GEN $ORPHAN_B0 $I_STALE
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $DATA4K $DATAL $EA_VAL $DUMP_TMP $ORPH_BLK_TMP $CRC_IN $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset -f write_le32 write_orphan_block_csum
+unset OUT EXP DATA4K DATAL EA_VAL DUMP_TMP ORPH_BLK_TMP CRC_IN
+unset EA_BLK LIVE_BLK ORPHAN_INO ORPHAN_GEN ORPHAN_B0 I_STALE status
+unset v b0 b1 b2 b3 img orphan_ino orphan_gen pblk ino1 crc

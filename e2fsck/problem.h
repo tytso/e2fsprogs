@@ -740,6 +740,10 @@ struct problem_context {
 /* Inode references EA inode but ea_inode feature is not enabled */
 #define PR_1_EA_INODE_FEATURE			0x010092
 
+/* Extended attribute block has reference count incorrect due to
+ * deferred unlinked orphan inodes */
+#define PR_1_ORPHAN_EXTATTR_REFCOUNT		0x010093
+
 /*
  * Pass 1b errors
  */
