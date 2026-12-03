@@ -315,7 +315,7 @@ int main(int argc, char *argv[])
 	__u32 key_crc, blk_crc, hdr_crc;
 	blk64_t lblk;
 	ext2_filsys fs;
-	__u64 offset = 0;
+	__u64 offset = 0, num_keys;
 	char opt_offset_string[40] = { 0 };
 
 #ifdef ENABLE_NLS
@@ -420,7 +420,12 @@ int main(int argc, char *argv[])
 		exit(1);
 	}
 	undo_ctx.super_block = ext2fs_le64_to_cpu(undo_ctx.hdr.super_offset);
-	undo_ctx.num_keys = ext2fs_le64_to_cpu(undo_ctx.hdr.num_keys);
+	num_keys = ext2fs_le64_to_cpu(undo_ctx.hdr.num_keys);
+	if (num_keys > SIZE_MAX / sizeof(struct undo_key_info)) {
+		fprintf(stderr, _("%s: Corrupt undo file header.\n"), tdb_file);
+		exit(1);
+	}
+	undo_ctx.num_keys = num_keys;
 	io_channel_set_blksize(undo_ctx.undo_file, undo_ctx.blocksize);
 	/*
 	 * Do not compare undo_ctx.hdr.f_compat with the available compatible
@@ -513,7 +518,7 @@ int main(int argc, char *argv[])
 			com_err(prg_name, retval, "%s", _("while reading keys"));
 			if (force) {
 				io_error = 1;
-				undo_ctx.num_keys = i - 1;
+				undo_ctx.num_keys = i;
 				break;
 			}
 			exit(1);
