@@ -1845,6 +1845,7 @@ int main(int argc, char **argv)
 	dev = blkid_get_dev(cache, argv[1], BLKID_DEV_NORMAL);
 	if (!dev) {
 		printf("%s: %s has an unsupported type\n", argv[0], argv[1]);
+		blkid_put_cache(cache);
 		return (1);
 	}
 	printf("TYPE='%s'\n", dev->bid_type ? dev->bid_type : "(null)");
@@ -1853,7 +1854,7 @@ int main(int argc, char **argv)
 	if (dev->bid_uuid)
 		printf("UUID='%s'\n", dev->bid_uuid);
 
-	blkid_free_dev(dev);
+	blkid_put_cache(cache);
 	return (0);
 }
 #endif
