@@ -1,0 +1,109 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+CONF=$test_name.conf
+: > $OUT.new
+cat > $CONF << 'EOF'
+[options]
+	broken_system_clock = 1
+EOF
+
+get_dtime() {
+	_hex=$($DEBUGFS -R "stat <$1>" $TMPFILE 2>/dev/null | awk '/dtime:/{sub(/:.*/, "", $2); print $2}')
+	printf "%d" "${_hex:-0}"
+}
+
+echo "=== 1. Unlinked inode with i_dtime == s_inodes_count and low E2FSCK_TIME ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+E2FSPROGS_FAKE_TIME=1700000000 $MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^has_journal $TMPFILE 256 > /dev/null 2>&1
+LAST_INO=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Inode count:/{print $3}')
+E2FSPROGS_FAKE_TIME=1700000000 $DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write /dev/null f_unlk
+set_inode_field f_unlk mode 0100644
+quit
+EOF
+E2FSCK_TIME=1700000000 $FSCK -fy $TMPFILE > /dev/null 2>&1
+E2FSPROGS_FAKE_TIME=1700000000 $DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field f_unlk links_count 0
+set_inode_field f_unlk dtime $LAST_INO
+unlink f_unlk
+quit
+EOF
+E2FSCK_CONFIG=$CONF E2FSCK_TIME=$LAST_INO $FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+DTIME=$(get_dtime 12)
+EXPECTED_DTIME=$((LAST_INO + 1))
+echo "ino 12 dtime==s_inodes_count+1: $([ "$DTIME" = "$EXPECTED_DTIME" ] && echo ok || echo "BAD ($DTIME vs $EXPECTED_DTIME)")" >> $OUT.new
+E2FSCK_TIME=1700000000 $FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 2. Linked inode with i_dtime == s_inodes_count ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+E2FSPROGS_FAKE_TIME=1700000000 $MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^has_journal $TMPFILE 256 > /dev/null 2>&1
+E2FSPROGS_FAKE_TIME=1700000000 $DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write /dev/null f_link
+set_inode_field f_link mode 0100644
+quit
+EOF
+E2FSCK_TIME=1700000000 $FSCK -fy $TMPFILE > /dev/null 2>&1
+E2FSPROGS_FAKE_TIME=1700000000 $DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field f_link dtime $LAST_INO
+quit
+EOF
+E2FSCK_TIME=1700000000 $FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+echo "ino 12 dtime=$(get_dtime 12)" >> $OUT.new
+E2FSCK_TIME=1700000000 $FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 3. Superblock s_wtime == s_inodes_count disables low_dtime_check ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+E2FSPROGS_FAKE_TIME=1700000000 $MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^has_journal $TMPFILE 256 > /dev/null 2>&1
+E2FSPROGS_FAKE_TIME=1700000000 $DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write /dev/null f_rtc
+set_inode_field f_rtc mode 0100644
+quit
+EOF
+E2FSCK_TIME=1700000000 $FSCK -fy $TMPFILE > /dev/null 2>&1
+E2FSPROGS_FAKE_TIME=$LAST_INO $DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field f_rtc links_count 0
+set_inode_field f_rtc dtime 12
+unlink f_rtc
+freei <12>
+set_bg 0 free_inodes_count 21
+set_super_value free_inodes_count 21
+set_super_value mtime 0
+set_super_value mkfs_time 0
+quit
+EOF
+E2FSCK_TIME=1700000000 $FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $OUT.new $CONF
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset -f get_dtime
+unset OUT EXP CONF LAST_INO DTIME EXPECTED_DTIME status _hex

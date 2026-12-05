@@ -2441,8 +2441,12 @@ static inline void ext2fs_set_dtime(ext2_filsys fs, struct ext2_inode *inode)
 		t = fs->now & 0xFFFFFFFF;
 	else
 		t = time(NULL) & 0xFFFFFFFF;
-	if (t < fs->super->s_inodes_count)
-		t = fs->super->s_inodes_count;
+	if (t <= fs->super->s_inodes_count) {
+		if (fs->super->s_inodes_count < ~(__u32)0)
+			t = fs->super->s_inodes_count + 1;
+		else
+			t = ~(__u32)0;
+	}
 	inode->i_dtime = t;
 }
 

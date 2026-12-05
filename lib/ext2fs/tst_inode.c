@@ -711,6 +711,41 @@ static void test_inode_timestamps(void)
 	close(fd);
 	unlink(path);
 #endif
+	/* ext2fs_set_dtime() must clamp t <= s_inodes_count to s_inodes_count + 1 */
+	fs = create_test_fs(path, &fd, 2048, 64, 128, 0);
+	fs->flags2 |= EXT2_FLAG2_USE_FAKE_TIME;
+	fs->now = 0;
+	memset(&small, 0, sizeof(small));
+	ext2fs_set_dtime(fs, &small);
+	CHECK(small.i_dtime == fs->super->s_inodes_count + 1,
+	      "ext2fs_set_dtime(now=0) clamps to s_inodes_count + 1");
+
+	fs->now = fs->super->s_inodes_count - 1;
+	ext2fs_set_dtime(fs, &small);
+	CHECK(small.i_dtime == fs->super->s_inodes_count + 1,
+	      "ext2fs_set_dtime(now=s_inodes_count-1) clamps to s_inodes_count + 1");
+
+	fs->now = fs->super->s_inodes_count;
+	ext2fs_set_dtime(fs, &small);
+	CHECK(small.i_dtime == fs->super->s_inodes_count + 1,
+	      "ext2fs_set_dtime(now=s_inodes_count) clamps to s_inodes_count + 1");
+
+	fs->now = fs->super->s_inodes_count + 1;
+	ext2fs_set_dtime(fs, &small);
+	CHECK(small.i_dtime == fs->super->s_inodes_count + 1,
+	      "ext2fs_set_dtime(now=s_inodes_count+1) preserves timestamp");
+
+	fs->super->s_inodes_count = ~(__u32)0;
+	fs->now = ~(__u32)0;
+	ext2fs_set_dtime(fs, &small);
+	CHECK(small.i_dtime == ~(__u32)0,
+	      "ext2fs_set_dtime caps at ~0U when s_inodes_count == ~0U");
+
+	fs->flags &= ~EXT2_FLAG_DIRTY;
+	CHECK_RC(ext2fs_close_free(&fs), 0, "close dtime fs");
+	close(fd);
+	unlink(path);
+
 	printf("  test_inode_timestamps: ok\n");
 }
 

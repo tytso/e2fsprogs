@@ -1412,11 +1412,11 @@ void e2fsck_pass1(e2fsck_t ctx)
 		goto endit;
 
 	if (((tm = ext2fs_get_tstamp(fs->super, s_wtime)) &&
-	     tm < fs->super->s_inodes_count) ||
+	     tm <= fs->super->s_inodes_count) ||
 	    ((tm = ext2fs_get_tstamp(fs->super, s_mtime)) &&
-	     tm < fs->super->s_inodes_count) ||
+	     tm <= fs->super->s_inodes_count) ||
 	    ((tm = ext2fs_get_tstamp(fs->super, s_mkfs_time)) &&
-	     tm < fs->super->s_inodes_count))
+	     tm <= fs->super->s_inodes_count))
 		low_dtime_check = 0;
 
 	if (ext2fs_has_feature_mmp(fs->super) &&
@@ -1511,10 +1511,12 @@ void e2fsck_pass1(e2fsck_t ctx)
 		 * shouldn't be any bugs in the orphan list handling.  :-)
 		 */
 		if (inode->i_dtime && low_dtime_check &&
-		    inode->i_dtime < ctx->fs->super->s_inodes_count) {
+		    inode->i_dtime <= ctx->fs->super->s_inodes_count) {
 			if (fix_problem(ctx, PR_1_LOW_DTIME, &pctx)) {
-				inode->i_dtime = inode->i_links_count ?
-					0 : ctx->now;
+				if (inode->i_links_count)
+					inode->i_dtime = 0;
+				else
+					ext2fs_set_dtime(fs, inode);
 				e2fsck_write_inode(ctx, ino, inode,
 						   "pass1");
 				failed_csum = 0;
