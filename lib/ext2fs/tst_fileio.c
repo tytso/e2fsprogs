@@ -1104,6 +1104,160 @@ static void test_inline_data_read_bounds(void)
 	printf("test_inline_data_read_bounds: completed\n");
 }
 
+/*
+ * Suite 8: ext2fs_file_set_size2() on an inline-data file must succeed
+ * for sizes which are not a multiple of the block size, and must zero
+ * the inline bytes past the new end so that a later extension reads
+ * back zeros.  Growing past the size of its inline data must move the
+ * data to a block, as the kernel does, and keep the new size.  Growing
+ * within it must keep the data inline and write the new size.
+ */
+static void test_inline_data_set_size(void)
+{
+	ext2_filsys		fs = NULL;
+	struct ext2_inode	inode;
+	ext2_file_t		file = NULL;
+	unsigned char		wbuf[100], rbuf[1024];
+	unsigned int		written = 0, got = 0;
+	__u64			size = 0;
+	size_t			isize = 0;
+	int			i;
+	errcode_t		retval;
+
+	setup_fs(&fs, 512, 64);
+	for (i = 0; i < (int) sizeof(wbuf); i++)
+		wbuf[i] = (unsigned char) (0x41 + (i % 26));
+
+	/*
+	 * Part A: 50 bytes in i_block.  Shrink to 10, then grow to 50, which
+	 * stays inline, and to 700, which moves the data to a block;
+	 * everything past byte 10 must read back as zeros, and a write after
+	 * the grow must not change the size.
+	 */
+	init_reg_inode(fs, 12, EXT4_INLINE_DATA_FL, &inode);
+	retval = ext2fs_inline_data_init(fs, 12);
+	check_err("a_inline_init", retval, 0);
+	retval = ext2fs_file_open(fs, 12, EXT2_FILE_WRITE, &file);
+	check_err("a_open_rw", retval, 0);
+	retval = ext2fs_file_write(file, wbuf, 50, &written);
+	check_err("a_write_50", retval, 0);
+	check_u64("a_written_50", written, 50);
+
+	retval = ext2fs_file_set_size2(file, 10);
+	check_err("a_set_size_10", retval, 0);
+	retval = ext2fs_file_get_lsize(file, &size);
+	check_err("a_get_lsize_10", retval, 0);
+	check_u64("a_size_10", size, 10);
+	memset(rbuf, 0xEE, sizeof(rbuf));
+	retval = ext2fs_inline_data_get(fs, 12, NULL, rbuf, &isize);
+	check_err("a_inline_get_10", retval, 0);
+	check_u64("a_inline_size_10", isize, EXT4_MIN_INLINE_DATA_SIZE);
+	check_u64("a_inline_data_10", memcmp(rbuf, wbuf, 10) == 0, 1);
+	check_u64("a_inline_zero_past_10",
+		  mem_is_filled(rbuf + 10, 0, isize - 10), 1);
+
+	retval = ext2fs_file_set_size2(file, 50);
+	check_err("a_set_size_50", retval, 0);
+	check_u64("a_inline_50",
+		  (ext2fs_file_get_inode(file)->i_flags &
+		   EXT4_INLINE_DATA_FL) != 0, 1);
+	retval = ext2fs_read_inode(fs, 12, &inode);
+	check_err("a_read_inode_50", retval, 0);
+	check_u64("a_disk_inline_50",
+		  (inode.i_flags & EXT4_INLINE_DATA_FL) != 0, 1);
+	check_u64("a_disk_size_50", EXT2_I_SIZE(&inode), 50);
+	retval = ext2fs_file_llseek(file, 0, EXT2_SEEK_SET, NULL);
+	check_err("a_seek_0", retval, 0);
+	memset(rbuf, 0xEE, sizeof(rbuf));
+	retval = ext2fs_file_read(file, rbuf, sizeof(rbuf), &got);
+	check_err("a_read_50", retval, 0);
+	check_u64("a_got_50", got, 50);
+	check_u64("a_data_50", memcmp(rbuf, wbuf, 10) == 0, 1);
+	check_u64("a_zero_50", mem_is_filled(rbuf + 10, 0, 40), 1);
+
+	retval = ext2fs_file_set_size2(file, 700);
+	check_err("a_set_size_700", retval, 0);
+	check_u64("a_not_inline_700",
+		  (ext2fs_file_get_inode(file)->i_flags &
+		   EXT4_INLINE_DATA_FL) != 0, 0);
+	retval = ext2fs_file_llseek(file, 0, EXT2_SEEK_SET, NULL);
+	check_err("a_seek_0_write", retval, 0);
+	retval = ext2fs_file_write(file, wbuf, 1, &written);
+	check_err("a_write_1", retval, 0);
+	check_u64("a_written_1", written, 1);
+	retval = ext2fs_file_get_lsize(file, &size);
+	check_err("a_get_lsize_700", retval, 0);
+	check_u64("a_size_700", size, 700);
+	retval = ext2fs_file_close(file);
+	check_err("a_close_rw", retval, 0);
+
+	retval = ext2fs_file_open(fs, 12, 0, &file);
+	check_err("a_reopen_ro", retval, 0);
+	memset(rbuf, 0xEE, sizeof(rbuf));
+	retval = ext2fs_file_read(file, rbuf, sizeof(rbuf), &got);
+	check_err("a_read_700", retval, 0);
+	check_u64("a_got_700", got, 700);
+	check_u64("a_data_700", memcmp(rbuf, wbuf, 10) == 0, 1);
+	check_u64("a_zero_700", mem_is_filled(rbuf + 10, 0, 690), 1);
+	retval = ext2fs_file_close(file);
+	check_err("a_close_ro", retval, 0);
+
+	/*
+	 * Part B: 100 bytes, spilling into the system.data EA.  Shrink to
+	 * 70 (still past i_block) and to 30 (back inside i_block), then
+	 * grow to 100, past the size of its inline data; the EA must shrink
+	 * with the file.
+	 */
+	init_reg_inode(fs, 13, EXT4_INLINE_DATA_FL, &inode);
+	retval = ext2fs_inline_data_init(fs, 13);
+	check_err("b_inline_init", retval, 0);
+	retval = ext2fs_file_open(fs, 13, EXT2_FILE_WRITE, &file);
+	check_err("b_open_rw", retval, 0);
+	retval = ext2fs_file_write(file, wbuf, 100, &written);
+	check_err("b_write_100", retval, 0);
+	check_u64("b_written_100", written, 100);
+
+	retval = ext2fs_file_set_size2(file, 70);
+	check_err("b_set_size_70", retval, 0);
+	retval = ext2fs_inline_data_size(fs, 13, &isize);
+	check_err("b_inline_size_70", retval, 0);
+	check_u64("b_inline_size_is_70", isize, 70);
+
+	retval = ext2fs_file_set_size2(file, 30);
+	check_err("b_set_size_30", retval, 0);
+	memset(rbuf, 0xEE, sizeof(rbuf));
+	retval = ext2fs_inline_data_get(fs, 13, NULL, rbuf, &isize);
+	check_err("b_inline_get_30", retval, 0);
+	check_u64("b_inline_size_30", isize, EXT4_MIN_INLINE_DATA_SIZE);
+	check_u64("b_inline_zero_past_30",
+		  mem_is_filled(rbuf + 30, 0, isize - 30), 1);
+
+	retval = ext2fs_file_set_size2(file, 100);
+	check_err("b_set_size_100", retval, 0);
+	check_u64("b_not_inline_100",
+		  (ext2fs_file_get_inode(file)->i_flags &
+		   EXT4_INLINE_DATA_FL) != 0, 0);
+	retval = ext2fs_file_close(file);
+	check_err("b_close_rw", retval, 0);
+
+	retval = ext2fs_file_open(fs, 13, 0, &file);
+	check_err("b_reopen_ro", retval, 0);
+	retval = ext2fs_file_get_lsize(file, &size);
+	check_err("b_get_lsize_100", retval, 0);
+	check_u64("b_size_100", size, 100);
+	memset(rbuf, 0xEE, sizeof(rbuf));
+	retval = ext2fs_file_read(file, rbuf, sizeof(rbuf), &got);
+	check_err("b_read_100", retval, 0);
+	check_u64("b_got_100", got, 100);
+	check_u64("b_data_100", memcmp(rbuf, wbuf, 30) == 0, 1);
+	check_u64("b_zero_100", mem_is_filled(rbuf + 30, 0, 70), 1);
+	retval = ext2fs_file_close(file);
+	check_err("b_close_ro", retval, 0);
+
+	teardown_fs(&fs);
+	printf("test_inline_data_set_size: completed\n");
+}
+
 int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 {
 	add_error_table(&et_ext2_error_table);
@@ -1115,6 +1269,7 @@ int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 	test_share_dup_dedup();
 	test_set_size_buffer_coherency();
 	test_inline_data_read_bounds();
+	test_inline_data_set_size();
 
 	if (test_fail == 0)
 		printf("libext2fs fileio unit tests passed!\n");
