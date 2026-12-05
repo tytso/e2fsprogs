@@ -1,0 +1,223 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+DATA4K=$test_name.4k.tmp
+IMG_SAVE=$test_name.save.tmp
+ORPH_BLK_TMP=$test_name.oblk.tmp
+CRC_IN=$test_name.crc.tmp
+
+dd if=/dev/zero bs=1k count=4 2>/dev/null | tr '\0' 'U' > $DATA4K
+rm -f $OUT.new
+
+# Helper: write little-endian 32-bit unsigned integer as 4 raw bytes
+write_le32() {
+	v=$1
+	b0=$((v & 255))
+	b1=$(((v >> 8) & 255))
+	b2=$(((v >> 16) & 255))
+	b3=$(((v >> 24) & 255))
+	printf "\\$(printf '%03o' $b0)\\$(printf '%03o' $b1)\\$(printf '%03o' $b2)\\$(printf '%03o' $b3)"
+}
+
+# Helper: populate a metadata_csum orphan_file block with 1 or 2 inode entries
+write_orphan_block_csum() {
+	img=$1
+	orphan_ino=$2
+	orphan_gen=$3
+	pblk=$4
+	ino1=$5
+	ino2=$6
+
+	dd if=$img of=$ORPH_BLK_TMP bs=1024 skip=$pblk count=1 2>/dev/null
+	write_le32 $ino1 | dd of=$ORPH_BLK_TMP bs=1 seek=0 conv=notrunc 2>/dev/null
+	if [ -n "$ino2" ]; then
+		write_le32 $ino2 | dd of=$ORPH_BLK_TMP bs=1 seek=4 conv=notrunc 2>/dev/null
+	fi
+	{
+		dd if=$img bs=1 skip=1128 count=16 2>/dev/null
+		write_le32 $orphan_ino
+		write_le32 $orphan_gen
+		write_le32 $pblk
+		write_le32 0
+		dd if=$ORPH_BLK_TMP bs=1 count=1016 2>/dev/null
+	} > $CRC_IN
+	crc=$($CRCSUM $CRC_IN)
+	write_le32 $crc | dd of=$ORPH_BLK_TMP bs=1 seek=1020 conv=notrunc 2>/dev/null
+	dd if=$ORPH_BLK_TMP of=$img bs=1024 seek=$pblk count=1 conv=notrunc 2>/dev/null
+}
+
+echo "=== 1. EXT2_ERROR_FS with 3 unlinked orphans on s_last_orphan (incl. s_inodes_count) ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^has_journal $TMPFILE 256 > /dev/null 2>&1
+LAST_INO=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Inode count:/{print $3}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K o1
+set_inode_field o1 mode 0100644
+write $DATA4K o2
+set_inode_field o2 mode 0100644
+set_bg 0 itable_unused 0
+set_bg 0 flags 0
+set_bg 0 checksum calc
+seti <$LAST_INO>
+set_inode_field <$LAST_INO> mode 0100644
+set_inode_field <$LAST_INO> links_count 1
+set_inode_field <$LAST_INO> flags 0x80000
+set_inode_field <$LAST_INO> size 1024
+fallocate <$LAST_INO> 0 0
+link <$LAST_INO> o3
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+BLK1=$($DEBUGFS -R "bmap o1 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+BLK2=$($DEBUGFS -R "bmap o2 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+BLK3=$($DEBUGFS -R "bmap o3 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field o1 links_count 0
+set_inode_field o1 dtime 13
+unlink o1
+set_inode_field o2 links_count 0
+set_inode_field o2 dtime $LAST_INO
+unlink o2
+set_inode_field o3 links_count 0
+set_inode_field o3 dtime 0
+unlink o3
+set_super_value last_orphan 12
+set_super_value state 2
+quit
+EOF
+
+# Save unrepaired copy for Case 4 (-fn read-only check)
+cp $TMPFILE $IMG_SAVE
+
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+for ino in 12 13 $LAST_INO; do
+	INUSE=$($DEBUGFS -R "testi <$ino>" $TMPFILE 2>/dev/null)
+	DTIME_HEX=$($DEBUGFS -R "stat <$ino>" $TMPFILE 2>/dev/null | awk '/dtime:/{sub(/:.*/, "", $2); print $2}')
+	DTIME=0
+	if [ -n "$DTIME_HEX" ]; then
+		DTIME=$(printf '%u' "$DTIME_HEX")
+	fi
+	if [ "$DTIME" -gt "$LAST_INO" ]; then
+		DTIME_OK="ok"
+	else
+		DTIME_OK="BAD($DTIME_HEX)"
+	fi
+	echo "ino $ino: $INUSE dtime>s_inodes_count=$DTIME_OK" >> $OUT.new
+done
+for blk in $BLK1 $BLK2 $BLK3; do
+	BUSE=$($DEBUGFS -R "testb $blk" $TMPFILE 2>/dev/null | sed "s/Block $blk/Block X/")
+	echo "data block: $BUSE" >> $OUT.new
+done
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 2. EXT2_ERROR_FS with orphan_file + ORPHAN_PRESENT (2 unlinked orphans) ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O orphan_file,metadata_csum,^metadata_csum_seed $TMPFILE 2M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K of1
+set_inode_field of1 mode 0100644
+write $DATA4K of2
+set_inode_field of2 mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+ORPHAN_INO=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Orphan file inode:/{print $4}')
+ORPHAN_GEN=$($DEBUGFS -R "stat <$ORPHAN_INO>" $TMPFILE 2>/dev/null | awk '/Generation:/{print $2}')
+ORPHAN_BLK=$($DEBUGFS -R "bmap <$ORPHAN_INO> 0" $TMPFILE 2>/dev/null)
+INO1=$($DEBUGFS -R "stat of1" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+INO2=$($DEBUGFS -R "stat of2" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+OFBLK1=$($DEBUGFS -R "bmap of1 0" $TMPFILE 2>/dev/null)
+OFBLK2=$($DEBUGFS -R "bmap of2 0" $TMPFILE 2>/dev/null)
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field of1 links_count 0
+set_inode_field of1 dtime 0
+unlink of1
+set_inode_field of2 links_count 0
+set_inode_field of2 dtime 0
+unlink of2
+feature orphan_present
+set_super_value state 2
+quit
+EOF
+write_orphan_block_csum $TMPFILE $ORPHAN_INO $ORPHAN_GEN $ORPHAN_BLK $INO1 $INO2
+
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+for ino in $INO1 $INO2; do
+	INUSE=$($DEBUGFS -R "testi <$ino>" $TMPFILE 2>/dev/null)
+	echo "orphan_file ino $ino: $INUSE" >> $OUT.new
+done
+for blk in $OFBLK1 $OFBLK2; do
+	BUSE=$($DEBUGFS -R "testb $blk" $TMPFILE 2>/dev/null | sed "s/Block $blk/Block X/")
+	echo "orphan_file data block: $BUSE" >> $OUT.new
+done
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 3. e2fsck -E journal_only preserves s_last_orphan under EXT2_ERROR_FS ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O has_journal,^orphan_file $TMPFILE 2M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K jo1
+set_inode_field jo1 mode 0100644
+set_inode_field jo1 links_count 0
+set_inode_field jo1 dtime 0
+unlink jo1
+set_super_value last_orphan 12
+set_super_value state 2
+quit
+EOF
+$FSCK -p -E journal_only -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$DEBUGFS -R "stats" $TMPFILE 2>/dev/null | grep "First orphan inode:" >> $OUT.new
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 4. e2fsck -fn read-only on unrepaired EXT2_ERROR_FS image makes no writes ===" >> $OUT.new
+cp $IMG_SAVE $TMPFILE
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+if cmp -s $IMG_SAVE $TMPFILE; then
+	echo "read-only image unchanged: ok" >> $OUT.new
+else
+	echo "read-only image MODIFIED" >> $OUT.new
+fi
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $DATA4K $IMG_SAVE $ORPH_BLK_TMP $CRC_IN $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset -f write_le32 write_orphan_block_csum
+unset OUT EXP DATA4K IMG_SAVE ORPH_BLK_TMP CRC_IN
+unset LAST_INO BLK1 BLK2 BLK3 ino blk INUSE DTIME_HEX DTIME DTIME_OK BUSE
+unset ORPHAN_INO ORPHAN_GEN ORPHAN_BLK INO1 INO2 OFBLK1 OFBLK2 status
+unset v b0 b1 b2 b3 img orphan_ino orphan_gen pblk ino1 ino2 crc

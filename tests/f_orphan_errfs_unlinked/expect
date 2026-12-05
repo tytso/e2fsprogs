@@ -1,0 +1,76 @@
+=== 1. EXT2_ERROR_FS with 3 unlinked orphans on s_last_orphan (incl. s_inodes_count) ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Clearing orphaned inode 12 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: Clearing orphaned inode 13 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: Clearing orphaned inode 32 (uid=0, gid=0, mode=0100644, size=1024)
+test_filesys: 11/32 files (0.0% non-contiguous), 27/256 blocks
+Exit status is 1
+ino 12: Inode 12 is not in use dtime>s_inodes_count=ok
+ino 13: Inode 13 is not in use dtime>s_inodes_count=ok
+ino 32: Inode 32 is not in use dtime>s_inodes_count=ok
+data block: Block X not in use
+data block: Block X not in use
+data block: Block X not in use
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 11/32 files (0.0% non-contiguous), 27/256 blocks
+Exit status is 0
+=== 2. EXT2_ERROR_FS with orphan_file + ORPHAN_PRESENT (2 unlinked orphans) ===
+test_filesys: Clearing orphaned inode 13 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: Clearing orphaned inode 14 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: Orphan file (inode 12) block 0 is not clean.
+CLEARED.
+test_filesys: 12/256 files (8.3% non-contiguous), 1146/2048 blocks
+Exit status is 1
+orphan_file ino 13: Inode 13 is not in use
+orphan_file ino 14: Inode 14 is not in use
+orphan_file data block: Block X not in use
+orphan_file data block: Block X not in use
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/256 files (8.3% non-contiguous), 1146/2048 blocks
+Exit status is 0
+=== 3. e2fsck -E journal_only preserves s_last_orphan under EXT2_ERROR_FS ===
+Exit status is 0
+First orphan inode:       12
+test_filesys contains a file system with errors, check forced.
+test_filesys: Clearing orphaned inode 12 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: 11/256 files (9.1% non-contiguous), 1114/2048 blocks
+Exit status is 1
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 11/256 files (9.1% non-contiguous), 1114/2048 blocks
+Exit status is 0
+=== 4. e2fsck -fn read-only on unrepaired EXT2_ERROR_FS image makes no writes ===
+Pass 1: Checking inodes, blocks, and sizes
+Inodes that were part of a corrupted orphan linked list found.  Fix? no
+
+Inode 12 was part of the orphaned inode list.  IGNORED.
+Inode 13 was part of the orphaned inode list.  IGNORED.
+Deleted inode 32 has zero dtime.  Fix? no
+
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -18 -(20--27)
+Fix? no
+
+Inode bitmap differences:  -(12--13) -32
+Fix? no
+
+
+test_filesys: ********** WARNING: Filesystem still has errors **********
+
+test_filesys: 14/32 files (0.0% non-contiguous), 36/256 blocks
+Exit status is 4
+read-only image unchanged: ok

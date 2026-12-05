@@ -198,6 +198,9 @@ errcode_t e2fsck_reset_context(e2fsck_t ctx)
 	/* Reset the superblock to the user's requested value */
 	ctx->superblock = ctx->use_superblock;
 
+	if (ctx->deferred_orphans)
+		ctx->deferred_orphans->fs = NULL;
+
 	return 0;
 }
 
@@ -232,6 +235,10 @@ void e2fsck_free_context(e2fsck_t ctx)
 		fputs("</problem_log>\n", ctx->problem_logf);
 		fclose(ctx->problem_logf);
 	}
+	if (ctx->deferred_orphans) {
+		ext2fs_free_inode_bitmap(ctx->deferred_orphans);
+		ctx->deferred_orphans = NULL;
+	}
 	ext2fs_free_mem(&ctx);
 }
 
@@ -243,7 +250,7 @@ typedef void (*pass_t)(e2fsck_t ctx);
 
 static pass_t e2fsck_passes[] = {
 	e2fsck_pass1, e2fsck_pass1e, e2fsck_pass2, e2fsck_pass3,
-	e2fsck_pass4, e2fsck_pass5, 0 };
+	e2fsck_pass4, e2fsck_pass5, e2fsck_release_deferred_orphans, 0 };
 
 int e2fsck_run(e2fsck_t ctx)
 {

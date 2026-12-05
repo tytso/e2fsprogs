@@ -1230,6 +1230,7 @@ void e2fsck_pass1(e2fsck_t ctx)
 	unsigned int	inode_size = EXT2_INODE_SIZE(fs->super);
 	unsigned int	bufsize;
 	int		failed_csum = 0;
+	int		in_deferred = 0, is_deferred_unlinked = 0;
 	ext2_ino_t	ino_threshold = 0;
 	dgrp_t		ra_group = 0;
 	struct ea_quota	ea_ibody_quota;
@@ -1372,7 +1373,7 @@ void e2fsck_pass1(e2fsck_t ctx)
 	 * linked list ourselves, but for now, we clear it so that the
 	 * ext3 mount code won't get confused.
 	 */
-	if (!(ctx->options & E2F_OPT_READONLY)) {
+	if (!(ctx->options & E2F_OPT_READONLY) && !ctx->deferred_orphans) {
 		if (fs->super->s_last_orphan) {
 			fs->super->s_last_orphan = 0;
 			ext2fs_mark_super_dirty(fs);
@@ -1493,6 +1494,14 @@ void e2fsck_pass1(e2fsck_t ctx)
 		}
 		failed_csum = pctx.errcode != 0;
 
+		in_deferred = e2fsck_is_deferred_orphan(ctx, ino);
+		is_deferred_unlinked = in_deferred &&
+			!inode->i_links_count && inode->i_mode &&
+			(inode->i_dtime == 0 ||
+			 inode->i_dtime <= fs->super->s_inodes_count);
+		if (in_deferred && !is_deferred_unlinked)
+			e2fsck_reject_deferred_orphan(ctx, ino);
+
 		/*
 		 * Check for inodes who might have been part of the
 		 * orphaned list linked list.  They should have gotten
@@ -1510,7 +1519,8 @@ void e2fsck_pass1(e2fsck_t ctx)
 		 * than nothing.  The right answer is that there
 		 * shouldn't be any bugs in the orphan list handling.  :-)
 		 */
-		if (inode->i_dtime && low_dtime_check &&
+		if (!is_deferred_unlinked && inode->i_dtime &&
+		    low_dtime_check &&
 		    inode->i_dtime <= ctx->fs->super->s_inodes_count) {
 			if (fix_problem(ctx, PR_1_LOW_DTIME, &pctx)) {
 				if (inode->i_links_count)
@@ -1534,7 +1544,8 @@ void e2fsck_pass1(e2fsck_t ctx)
 			}
 		} else if ((ino >= EXT2_FIRST_INODE(fs->super)) &&
 			   !quota_inum_is_reserved(fs, ino)) {
-			if (!inode->i_dtime && inode->i_mode) {
+			if (!is_deferred_unlinked && !inode->i_dtime &&
+			    inode->i_mode) {
 				if (fix_problem(ctx,
 					    PR_1_ZERO_DTIME, &pctx)) {
 					ext2fs_set_dtime(fs, inode);

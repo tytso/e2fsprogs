@@ -681,6 +681,348 @@ out:
 	return ret;
 }
 
+#define E2FSCK_MAX_DEFERRED_ORPHAN_FILE_BLOCKS 4096
+
+static int is_valid_orphan_ino(ext2_filsys fs, ext2_ino_t ino)
+{
+	struct ext2_super_block *sb = fs->super;
+
+	if (ino < EXT2_FIRST_INODE(sb) || ino > sb->s_inodes_count)
+		return 0;
+	if (ext2fs_has_feature_journal(sb) && ino == sb->s_journal_inum)
+		return 0;
+	if (ext2fs_has_feature_orphan_file(sb) &&
+	    ino == sb->s_orphan_file_inum)
+		return 0;
+	if (ext2fs_has_feature_quota(sb) &&
+	    (ino == sb->s_usr_quota_inum ||
+	     ino == sb->s_grp_quota_inum ||
+	     ino == sb->s_prj_quota_inum))
+		return 0;
+	if (ext2fs_has_feature_project(sb) && ino == sb->s_prj_quota_inum)
+		return 0;
+	return 1;
+}
+
+static int is_ino_in_uninit_itable(ext2_filsys fs, ext2_ino_t ino)
+{
+	dgrp_t group;
+	__u32 inodes_per_group, unused, idx;
+
+	if (!ext2fs_has_group_desc_csum(fs))
+		return 0;
+
+	group = ext2fs_group_of_ino(fs, ino);
+	if (ext2fs_bg_flags_test(fs, group, EXT2_BG_INODE_UNINIT))
+		return 1;
+
+	inodes_per_group = EXT2_INODES_PER_GROUP(fs->super);
+	unused = ext2fs_bg_itable_unused(fs, group);
+	if (unused >= inodes_per_group)
+		return 1;
+
+	idx = (ino - 1) % inodes_per_group;
+	return idx >= (inodes_per_group - unused);
+}
+
+int e2fsck_is_deferred_orphan(e2fsck_t ctx, ext2_ino_t ino)
+{
+	if (!ctx->deferred_orphans)
+		return 0;
+	if (ino < ext2fs_get_inode_bitmap_start2(ctx->deferred_orphans) ||
+	    ino > ext2fs_get_inode_bitmap_end2(ctx->deferred_orphans))
+		return 0;
+	return ext2fs_test_inode_bitmap2(ctx->deferred_orphans, ino);
+}
+
+void e2fsck_reject_deferred_orphan(e2fsck_t ctx, ext2_ino_t ino)
+{
+	if (!ctx->deferred_orphans)
+		return;
+	if (ino < ext2fs_get_inode_bitmap_start2(ctx->deferred_orphans) ||
+	    ino > ext2fs_get_inode_bitmap_end2(ctx->deferred_orphans))
+		return;
+	ext2fs_unmark_inode_bitmap2(ctx->deferred_orphans, ino);
+}
+
+struct collect_orphan_block_data {
+	ext2fs_inode_bitmap	orphan_map;
+	char			*buf;
+	e2_blkcnt_t		blocks;
+	e2_blkcnt_t		blocks_visited;
+	ext2_ino_t		orphan_inum;
+	__u32			generation;
+	size_t			count;
+};
+
+static int collect_orphan_block(ext2_filsys fs,
+				blk64_t *block_nr,
+				e2_blkcnt_t blockcnt,
+				blk64_t ref_blk EXT2FS_ATTR((unused)),
+				int ref_offset EXT2FS_ATTR((unused)),
+				void *priv_data)
+{
+	struct collect_orphan_block_data *cd = priv_data;
+	blk64_t blk = *block_nr;
+	struct ext4_orphan_block_tail *tail;
+	__u32 *bdata;
+	int j, inodes_per_ob;
+
+	if (++cd->blocks_visited > E2FSCK_MAX_DEFERRED_ORPHAN_FILE_BLOCKS)
+		return BLOCK_ABORT;
+	if (blockcnt < 0 || blockcnt >= cd->blocks)
+		return BLOCK_ABORT;
+	if (blk < fs->super->s_first_data_block ||
+	    blk >= ext2fs_blocks_count(fs->super))
+		return 0;
+	if (io_channel_read_blk64(fs->io, blk, 1, cd->buf))
+		return 0;
+
+	tail = ext2fs_orphan_block_tail(fs, cd->buf);
+	if (ext2fs_le32_to_cpu(tail->ob_magic) != EXT4_ORPHAN_BLOCK_MAGIC)
+		return 0;
+	if (ext2fs_has_feature_metadata_csum(fs->super)) {
+		__u32 csum = ext2fs_do_orphan_file_block_csum(fs,
+				cd->orphan_inum, cd->generation, blk, cd->buf);
+
+		if (ext2fs_le32_to_cpu(tail->ob_checksum) != csum)
+			return 0;
+	}
+
+	inodes_per_ob = ext2fs_inodes_per_orphan_block(fs);
+	bdata = (__u32 *)(void *) cd->buf;
+	for (j = 0; j < inodes_per_ob; j++) {
+		ext2_ino_t ino;
+
+		if (!bdata[j])
+			continue;
+		ino = ext2fs_le32_to_cpu(bdata[j]);
+		if (is_valid_orphan_ino(fs, ino) &&
+		    !ext2fs_test_inode_bitmap2(cd->orphan_map, ino)) {
+			ext2fs_mark_inode_bitmap2(cd->orphan_map, ino);
+			cd->count++;
+		}
+	}
+	return 0;
+}
+
+/*
+ * Strictly read-only, silent collector invoked in Pass 0 when EXT2_ERROR_FS is
+ * set.  Records member inode numbers from s_last_orphan and orphan_file into an
+ * fs-detached rbtree inode bitmap on ctx while leaving all on-disk orphan
+ * records intact.
+ */
+static void collect_deferred_orphans(e2fsck_t ctx)
+{
+	ext2_filsys fs = ctx->fs;
+	ext2fs_inode_bitmap orphan_map = NULL;
+	errcode_t (*saved_read_error)(io_channel, unsigned long, int, void *,
+				      size_t, int, errcode_t);
+	int saved_ignore_csum;
+	struct ext2_inode inode;
+	ext2_ino_t ino;
+	size_t count = 0;
+	errcode_t retval;
+
+	saved_read_error = fs->io->read_error;
+	fs->io->read_error = NULL;
+	saved_ignore_csum = fs->flags & EXT2_FLAG_IGNORE_CSUM_ERRORS;
+	fs->flags &= ~EXT2_FLAG_IGNORE_CSUM_ERRORS;
+
+	retval = e2fsck_allocate_inode_bitmap(fs, _("deferred orphan map"),
+					      EXT2FS_BMAP64_RBTREE,
+					      "deferred_orphan_map",
+					      &orphan_map);
+	if (retval)
+		goto out;
+
+	/* Walk s_last_orphan linked list read-only */
+	ino = fs->super->s_last_orphan;
+	while (ino != 0) {
+		if (!is_valid_orphan_ino(fs, ino))
+			break;
+		if (ext2fs_test_inode_bitmap2(orphan_map, ino))
+			break;
+		if (ctx->invalid_inode_table_flag &&
+		    ctx->invalid_inode_table_flag[ext2fs_group_of_ino(fs, ino)])
+			break;
+		if (ext2fs_read_inode(fs, ino, &inode))
+			break;
+		ext2fs_mark_inode_bitmap2(orphan_map, ino);
+		count++;
+		ino = inode.i_dtime;
+	}
+
+	/* Walk orphan_file read-only if present */
+	if (ext2fs_has_feature_orphan_file(fs->super) &&
+	    ext2fs_has_feature_orphan_present(fs->super)) {
+		ext2_ino_t orphan_inum = fs->super->s_orphan_file_inum;
+		struct ext2_inode orphan_inode;
+		__u64 size, blocks;
+		int valid_orphan_inum;
+
+		valid_orphan_inum =
+			orphan_inum >= EXT2_FIRST_INODE(fs->super) &&
+			orphan_inum <= fs->super->s_inodes_count &&
+			!(ext2fs_has_feature_journal(fs->super) &&
+			  orphan_inum == fs->super->s_journal_inum) &&
+			!(ext2fs_has_feature_quota(fs->super) &&
+			  (orphan_inum == fs->super->s_usr_quota_inum ||
+			   orphan_inum == fs->super->s_grp_quota_inum ||
+			   orphan_inum == fs->super->s_prj_quota_inum)) &&
+			!(ext2fs_has_feature_project(fs->super) &&
+			  orphan_inum == fs->super->s_prj_quota_inum) &&
+			!(ctx->invalid_inode_table_flag &&
+			  ctx->invalid_inode_table_flag[
+				ext2fs_group_of_ino(fs, orphan_inum)]);
+
+		if (valid_orphan_inum &&
+		    ext2fs_read_inode(fs, orphan_inum, &orphan_inode) == 0 &&
+		    LINUX_S_ISREG(orphan_inode.i_mode) &&
+		    !(orphan_inode.i_flags & EXT4_INLINE_DATA_FL) &&
+		    ext2fs_inode_has_valid_blocks2(fs, &orphan_inode)) {
+			size = EXT2_I_SIZE(&orphan_inode);
+			blocks = size / fs->blocksize;
+			if (size > 0 && (size & (fs->blocksize - 1)) == 0 &&
+			    blocks <= ext2fs_blocks_count(fs->super) &&
+			    blocks <= E2FSCK_MAX_DEFERRED_ORPHAN_FILE_BLOCKS) {
+				char *orphan_buf = NULL;
+
+				if (ext2fs_get_mem(fs->blocksize * 4,
+						   &orphan_buf) == 0) {
+					struct collect_orphan_block_data cd;
+
+					cd.orphan_map = orphan_map;
+					cd.buf = orphan_buf + 3 * fs->blocksize;
+					cd.blocks = (e2_blkcnt_t) blocks;
+					cd.blocks_visited = 0;
+					cd.orphan_inum = orphan_inum;
+					cd.generation =
+						orphan_inode.i_generation;
+					cd.count = count;
+
+					(void) ext2fs_block_iterate3(fs,
+						orphan_inum,
+						BLOCK_FLAG_READ_ONLY |
+						BLOCK_FLAG_DATA_ONLY,
+						orphan_buf,
+						collect_orphan_block, &cd);
+					count = cd.count;
+					ext2fs_free_mem(&orphan_buf);
+				}
+			}
+		}
+	}
+
+	if (count > 0) {
+		orphan_map->fs = NULL;
+		ctx->deferred_orphans = orphan_map;
+		orphan_map = NULL;
+	}
+
+out:
+	fs->io->read_error = saved_read_error;
+	fs->flags = saved_ignore_csum |
+		    (fs->flags & ~EXT2_FLAG_IGNORE_CSUM_ERRORS);
+	if (orphan_map)
+		ext2fs_free_inode_bitmap(orphan_map);
+}
+
+/*
+ * Finalize deferred orphan inodes collected during Pass 0 when EXT2_ERROR_FS
+ * was set.  Runs after Pass 1-5 complete cleanly without abort, cancel, or
+ * early restart.
+ */
+void e2fsck_release_deferred_orphans(e2fsck_t ctx)
+{
+	ext2_filsys fs = ctx->fs;
+	struct problem_context pctx;
+	struct ext2_inode_large inode;
+	ext2fs_bitmap_iterate iter = NULL;
+	ext2_ino_t ino;
+	errcode_t retval;
+	int any_modified = 0;
+	int had_error = 0;
+
+	if (!ctx->deferred_orphans)
+		return;
+
+	if (ctx->invalid_bitmaps)
+		ext2fs_unmark_valid(fs);
+
+	if ((ctx->options & (E2F_OPT_READONLY | E2F_OPT_NO)) ||
+	    ctx->invalid_bitmaps || !ext2fs_test_valid(fs))
+		return;
+
+	retval = ext2fs_begin_iterate_inode_bitmap(ctx->deferred_orphans,
+						   0, 0, &iter);
+	if (retval) {
+		com_err("e2fsck_release_deferred_orphans", retval,
+			_("while beginning deferred orphan iteration"));
+		ext2fs_unmark_valid(fs);
+		return;
+	}
+
+	while (ext2fs_iterate_inode_bitmap(iter, &ino)) {
+		if (!is_valid_orphan_ino(fs, ino))
+			continue;
+
+		memset(&inode, 0, sizeof(inode));
+		clear_problem_context(&pctx);
+		retval = ext2fs_read_inode_full(fs, ino, EXT2_INODE(&inode),
+						sizeof(inode));
+		if (retval) {
+			com_err("e2fsck_release_deferred_orphans", retval,
+				_("while reading inode %u"), ino);
+			ext2fs_unmark_valid(fs);
+			had_error = 1;
+			break;
+		}
+
+		if (!inode.i_links_count && inode.i_mode &&
+		    (inode.i_dtime == 0 ||
+		     inode.i_dtime <= fs->super->s_inodes_count)) {
+			if (is_ino_in_uninit_itable(fs, ino))
+				continue;
+
+			pctx.ino = ino;
+			pctx.inode = EXT2_INODE(&inode);
+			pctx.str = _("Clearing");
+			fix_problem(ctx, PR_0_ORPHAN_CLEAR_INODE, &pctx);
+
+			ext2fs_set_dtime(fs, EXT2_INODE(&inode));
+			retval = ext2fs_write_inode_full(fs, ino,
+							 EXT2_INODE(&inode),
+							 sizeof(inode));
+			if (retval) {
+				com_err("e2fsck_release_deferred_orphans",
+					retval, _("while writing inode %u"),
+					ino);
+				ext2fs_unmark_valid(fs);
+				had_error = 1;
+				break;
+			}
+			any_modified = 1;
+		}
+	}
+	ext2fs_end_iterate_bitmap(iter);
+
+	if (had_error)
+		return;
+
+	if (fs->super->s_last_orphan) {
+		fs->super->s_last_orphan = 0;
+		ext2fs_mark_super_dirty(fs);
+		any_modified = 1;
+	}
+	if (any_modified)
+		ctx->flags |= E2F_FLAG_PROBLEMS_FIXED;
+
+	ext2fs_free_inode_bitmap(ctx->deferred_orphans);
+	ctx->deferred_orphans = NULL;
+	ctx->flags |= E2F_FLAG_ORPHANS_PROCESSED;
+}
+
 /*
  * This function releases all of the orphan inodes.  It returns 1 if
  * it hit some error, and 0 on success.
@@ -695,6 +1037,22 @@ static int release_orphan_inodes(e2fsck_t ctx)
 	if (fs->super->s_last_orphan == 0 &&
 	    !ext2fs_has_feature_orphan_present(fs->super))
 		return 0;
+
+	/*
+	 * If the filesystem contains errors, don't process the orphan list
+	 * or orphan file, since neither can be trusted; and we're going to
+	 * be running a full e2fsck run anyway.  Collect orphan inode numbers
+	 * read-only while leaving on-disk orphan records intact, and finalize
+	 * them after Pass 5 completes cleanly.
+	 */
+	if (fs->super->s_state & EXT2_ERROR_FS) {
+		if (!(ctx->flags & (E2F_FLAG_ORPHANS_COLLECTED |
+				    E2F_FLAG_ORPHANS_PROCESSED))) {
+			collect_deferred_orphans(ctx);
+			ctx->flags |= E2F_FLAG_ORPHANS_COLLECTED;
+		}
+		return 0;
+	}
 
 	clear_problem_context(&pctx);
 	ino = fs->super->s_last_orphan;
@@ -711,18 +1069,6 @@ static int release_orphan_inodes(e2fsck_t ctx)
 	 */
 	fs->super->s_last_orphan = 0;
 	ext2fs_mark_super_dirty(fs);
-
-	/*
-	 * If the filesystem contains errors, don't process the orphan list
-	 * or orphan file, since neither can be trusted; and we're going to
-	 * be running a full e2fsck run anyway... We clear orphan file contents
-	 * after filesystem is checked to avoid clearing someone else's data.
-	 */
-	if (fs->super->s_state & EXT2_ERROR_FS) {
-		if (ctx->qctx)
-			quota_release_context(&ctx->qctx);
-		return 0;
-	}
 
 	if (ino && ((ino < EXT2_FIRST_INODE(fs->super)) ||
 	    (ino > fs->super->s_inodes_count))) {

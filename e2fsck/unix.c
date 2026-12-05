@@ -352,7 +352,7 @@ static void check_if_skip(e2fsck_t ctx)
 	int broken_system_clock;
 	time_t lastcheck;
 
-	if (ctx->flags & E2F_FLAG_PROBLEMS_FIXED)
+	if (ctx->flags & (E2F_FLAG_PROBLEMS_FIXED | E2F_FLAG_ORPHANS_PROCESSED))
 		return;
 
 	profile_get_boolean(ctx->profile, "options", "broken_system_clock",
@@ -1410,7 +1410,7 @@ int main (int argc, char *argv[])
 	e2fsck_t	ctx;
 	blk64_t		orig_superblock = ~(blk64_t)0;
 	struct problem_context pctx;
-	int flags, run_result, was_changed;
+	int flags, run_result, was_changed = 0;
 	int journal_size;
 	int sysval, sys_page_size = 4096;
 	int old_bitmaps;
@@ -1973,71 +1973,87 @@ no_journal:
 		goto cleanup;
 	}
 
-	if (ext2fs_has_feature_orphan_file(fs->super)) {
-		int ret;
+	if (!ctx->deferred_orphans &&
+	    run_result != E2F_FLAG_RESTART) {
+		if (ext2fs_has_feature_orphan_file(fs->super)) {
+			int ret;
 
-		/* No point in orphan file without a journal... */
-		if (!ext2fs_has_feature_journal(fs->super) &&
-		    fix_problem(ctx, PR_6_ORPHAN_FILE_WITHOUT_JOURNAL, &pctx)) {
-			retval = ext2fs_truncate_orphan_file(fs);
-			if (retval) {
-				/* Huh, failed to delete file */
-				fix_problem(ctx, PR_6_ORPHAN_FILE_TRUNC_FAILED,
-					    &pctx);
+			/* No point in orphan file without a journal... */
+			if (!ext2fs_has_feature_journal(fs->super) &&
+			    fix_problem(ctx, PR_6_ORPHAN_FILE_WITHOUT_JOURNAL,
+					&pctx)) {
+				retval = ext2fs_truncate_orphan_file(fs);
+				if (retval) {
+					/* Huh, failed to delete file */
+					fix_problem(ctx,
+						PR_6_ORPHAN_FILE_TRUNC_FAILED,
+						&pctx);
+					goto check_quotas;
+				}
+				ext2fs_clear_feature_orphan_file(fs->super);
+				ext2fs_mark_super_dirty(fs);
 				goto check_quotas;
 			}
-			ext2fs_clear_feature_orphan_file(fs->super);
-			ext2fs_mark_super_dirty(fs);
-			goto check_quotas;
-		}
-		ret = check_init_orphan_file(ctx);
-		if (ret == 2 ||
-		    (ret == 0 && ext2fs_has_feature_orphan_present(fs->super) &&
-		     fix_problem(ctx, PR_6_ORPHAN_PRESENT_CLEAN_FILE, &pctx))) {
+			ret = check_init_orphan_file(ctx);
+			if (ret == 2 ||
+			    (ret == 0 &&
+			     ext2fs_has_feature_orphan_present(fs->super) &&
+			     fix_problem(ctx, PR_6_ORPHAN_PRESENT_CLEAN_FILE,
+					 &pctx))) {
+				ext2fs_clear_feature_orphan_present(fs->super);
+				ext2fs_mark_super_dirty(fs);
+			} else if (ret == 1 &&
+			    fix_problem(ctx, PR_6_ORPHAN_FILE_CORRUPTED,
+					&pctx)) {
+				int orphan_file_blocks;
+
+				if (ctx->invalid_bitmaps) {
+					fix_problem(ctx,
+						PR_6_ORPHAN_FILE_BITMAP_INVALID,
+						&pctx);
+					goto check_quotas;
+				}
+
+				retval = ext2fs_truncate_orphan_file(fs);
+				if (retval) {
+					/* Huh, failed to truncate file */
+					fix_problem(ctx,
+						PR_6_ORPHAN_FILE_TRUNC_FAILED,
+						&pctx);
+					goto check_quotas;
+				}
+
+				orphan_file_blocks =
+					ext2fs_default_orphan_file_blocks(fs);
+				log_out(ctx,
+					_("Creating orphan file (%d blocks): "),
+					orphan_file_blocks);
+				fflush(stdout);
+				retval = ext2fs_create_orphan_file(fs,
+							orphan_file_blocks);
+				if (retval) {
+					log_out(ctx, "%s: while trying to "
+						"create orphan file\n",
+						error_message(retval));
+					fix_problem(ctx,
+						PR_6_ORPHAN_FILE_CREATE_FAILED,
+						&pctx);
+					goto check_quotas;
+				}
+				log_out(ctx, "%s", _(" Done.\n"));
+			}
+		} else if (ext2fs_has_feature_orphan_present(fs->super) &&
+			   fix_problem(ctx, PR_6_ORPHAN_PRESENT_NO_FILE,
+				       &pctx)) {
 			ext2fs_clear_feature_orphan_present(fs->super);
 			ext2fs_mark_super_dirty(fs);
-		} else if (ret == 1 &&
-		    fix_problem(ctx, PR_6_ORPHAN_FILE_CORRUPTED, &pctx)) {
-			int orphan_file_blocks;
-
-			if (ctx->invalid_bitmaps) {
-				fix_problem(ctx,
-					    PR_6_ORPHAN_FILE_BITMAP_INVALID,
-					    &pctx);
-				goto check_quotas;
-			}
-
-			retval = ext2fs_truncate_orphan_file(fs);
-			if (retval) {
-				/* Huh, failed to truncate file */
-				fix_problem(ctx, PR_6_ORPHAN_FILE_TRUNC_FAILED,
-					    &pctx);
-				goto check_quotas;
-			}
-
-			orphan_file_blocks =
-				ext2fs_default_orphan_file_blocks(fs);
-			log_out(ctx, _("Creating orphan file (%d blocks): "),
-				orphan_file_blocks);
-			fflush(stdout);
-			retval = ext2fs_create_orphan_file(fs,
-							   orphan_file_blocks);
-			if (retval) {
-				log_out(ctx, "%s: while trying to create "
-					"orphan file\n", error_message(retval));
-				fix_problem(ctx, PR_6_ORPHAN_FILE_CREATE_FAILED,
-					    &pctx);
-				goto check_quotas;
-			}
-			log_out(ctx, "%s", _(" Done.\n"));
 		}
-	} else if (ext2fs_has_feature_orphan_present(fs->super) &&
-		   fix_problem(ctx, PR_6_ORPHAN_PRESENT_NO_FILE, &pctx)) {
-			ext2fs_clear_feature_orphan_present(fs->super);
-			ext2fs_mark_super_dirty(fs);
 	}
 check_quotas:
-	if (ctx->qctx && !ctx->invalid_bitmaps) {
+	if (run_result == E2F_FLAG_RESTART) {
+		if (ctx->qctx)
+			quota_release_context(&ctx->qctx);
+	} else if (ctx->qctx && !ctx->invalid_bitmaps) {
 		int needs_writeout;
 
 		for (qtype = 0; qtype < MAXQUOTAS; qtype++) {
@@ -2062,6 +2078,7 @@ check_quotas:
 	if (run_result == E2F_FLAG_RESTART) {
 		log_out(ctx, "%s",
 			_("Restarting e2fsck from the beginning...\n"));
+		was_changed |= ext2fs_test_changed(fs);
 		retval = e2fsck_reset_context(ctx);
 		if (retval) {
 			com_err(ctx->program_name, retval, "%s",
@@ -2076,7 +2093,7 @@ cleanup:
 #ifdef MTRACE
 	mtrace_print("Cleanup");
 #endif
-	was_changed = ext2fs_test_changed(fs);
+	was_changed |= ext2fs_test_changed(fs);
 	if (!(ctx->flags & E2F_FLAG_RUN_RETURN) &&
 	    !(ctx->options & E2F_OPT_READONLY)) {
 		if (ext2fs_test_valid(fs)) {

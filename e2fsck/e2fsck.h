@@ -210,8 +210,12 @@ struct resource_track {
 #define E2F_FLAG_TIME_INSANE	0x2000 /* Time is insane */
 #define E2F_FLAG_PROBLEMS_FIXED	0x4000 /* At least one problem was fixed */
 #define E2F_FLAG_ALLOC_OK	0x8000 /* Can we allocate blocks? */
+#define E2F_FLAG_ORPHANS_COLLECTED 0x10000 /* Deferred orphans recorded */
+#define E2F_FLAG_ORPHANS_PROCESSED 0x20000 /* Deferred orphans released */
 
-#define E2F_RESET_FLAGS (E2F_FLAG_TIME_INSANE | E2F_FLAG_PROBLEMS_FIXED)
+#define E2F_RESET_FLAGS (E2F_FLAG_TIME_INSANE | E2F_FLAG_PROBLEMS_FIXED | \
+			 E2F_FLAG_ORPHANS_COLLECTED | \
+			 E2F_FLAG_ORPHANS_PROCESSED)
 
 /*
  * Defines for indicating the e2fsck pass number
@@ -461,6 +465,14 @@ struct e2fsck_struct {
 
 	/* Fast commit replay state */
 	struct e2fsck_fc_replay_state fc_replay_state;
+
+	/*
+	 * Deferred orphan inodes collected when EXT2_ERROR_FS is set.
+	 * Kept non-NULL (even if all bits are unmarked as rejected in
+	 * Pass 1) until e2fsck_release_deferred_orphans() completes so
+	 * Pass 1 and Pass 6 gates test !ctx->deferred_orphans.
+	 */
+	ext2fs_inode_bitmap deferred_orphans;
 };
 
 /* Data structures to evaluate whether an extent tree needs rebuilding. */
@@ -668,6 +680,9 @@ void check_super_block(e2fsck_t ctx);
 int check_backup_super_block(e2fsck_t ctx);
 void check_resize_inode(e2fsck_t ctx);
 int check_init_orphan_file(e2fsck_t ctx);
+extern int e2fsck_is_deferred_orphan(e2fsck_t ctx, ext2_ino_t ino);
+extern void e2fsck_reject_deferred_orphan(e2fsck_t ctx, ext2_ino_t ino);
+extern void e2fsck_release_deferred_orphans(e2fsck_t ctx);
 
 /* util.c */
 extern void *e2fsck_allocate_memory(e2fsck_t ctx, unsigned long size,
