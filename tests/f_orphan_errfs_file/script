@@ -1,0 +1,307 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+DATA4K=$test_name.4k.tmp
+ORPH_BLK_TMP=$test_name.oblk.tmp
+CRC_IN=$test_name.crc.tmp
+
+dd if=/dev/zero bs=1k count=4 2>/dev/null | tr '\0' 'F' > $DATA4K
+rm -f $OUT.new
+
+write_le32() {
+	v=$1
+	b0=$((v & 255))
+	b1=$(((v >> 8) & 255))
+	b2=$(((v >> 16) & 255))
+	b3=$(((v >> 24) & 255))
+	printf "\\$(printf '%03o' $b0)\\$(printf '%03o' $b1)\\$(printf '%03o' $b2)\\$(printf '%03o' $b3)"
+}
+
+# Write up to 3 inode entries into an orphan_file block and update metadata_csum
+write_orphan_block_csum() {
+	img=$1
+	orphan_ino=$2
+	orphan_gen=$3
+	pblk=$4
+	ino1=$5
+	ino2=$6
+	ino3=$7
+
+	dd if=$img of=$ORPH_BLK_TMP bs=1024 skip=$pblk count=1 2>/dev/null
+	if [ -n "$ino1" ]; then
+		write_le32 $ino1 | dd of=$ORPH_BLK_TMP bs=1 seek=0 conv=notrunc 2>/dev/null
+	fi
+	if [ -n "$ino2" ]; then
+		write_le32 $ino2 | dd of=$ORPH_BLK_TMP bs=1 seek=4 conv=notrunc 2>/dev/null
+	fi
+	if [ -n "$ino3" ]; then
+		write_le32 $ino3 | dd of=$ORPH_BLK_TMP bs=1 seek=8 conv=notrunc 2>/dev/null
+	fi
+	{
+		dd if=$img bs=1 skip=1128 count=16 2>/dev/null
+		write_le32 $orphan_ino
+		write_le32 $orphan_gen
+		write_le32 $pblk
+		write_le32 0
+		dd if=$ORPH_BLK_TMP bs=1 count=1016 2>/dev/null
+	} > $CRC_IN
+	crc=$($CRCSUM $CRC_IN)
+	write_le32 $crc | dd of=$ORPH_BLK_TMP bs=1 seek=1020 conv=notrunc 2>/dev/null
+	dd if=$ORPH_BLK_TMP of=$img bs=1024 seek=$pblk count=1 conv=notrunc 2>/dev/null
+}
+
+get_size() {
+	$DEBUGFS -R "stat $1" $TMPFILE 2>/dev/null | \
+		awk '/Size:/{for (i=1;i<=NF;i++) if ($i=="Size:") {print $(i+1); exit}}'
+}
+
+echo "=== 1. orphan_file + ORPHAN_PRESENT + quota + metadata_csum + s_last_orphan ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O orphan_file,quota,metadata_csum,^metadata_csum_seed $TMPFILE 2M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K of_link
+set_inode_field of_link mode 0100644
+write $DATA4K of_unlk
+set_inode_field of_unlk mode 0100644
+write $DATA4K sl_link
+set_inode_field sl_link mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+ORPHAN_INO=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Orphan file inode:/{print $4}')
+ORPHAN_GEN=$($DEBUGFS -R "stat <$ORPHAN_INO>" $TMPFILE 2>/dev/null | awk '/Generation:/{print $2}')
+ORPHAN_B0=$($DEBUGFS -R "bmap <$ORPHAN_INO> 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+I_OFL=$($DEBUGFS -R "stat of_link" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+I_OFU=$($DEBUGFS -R "stat of_unlk" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+I_SLL=$($DEBUGFS -R "stat sl_link" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field of_link size 1024
+set_inode_field of_unlk links_count 0
+set_inode_field of_unlk dtime 0
+unlink of_unlk
+set_inode_field sl_link size 0
+set_inode_field sl_link dtime 0
+set_super_value last_orphan $I_SLL
+feature orphan_present
+set_super_value state 2
+quit
+EOF
+write_orphan_block_csum $TMPFILE $ORPHAN_INO $ORPHAN_GEN $ORPHAN_B0 $I_OFL $I_OFU
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+echo "of_link size=$(get_size of_link) bmap1=$($DEBUGFS -R "bmap of_link 1" $TMPFILE 2>/dev/null | awk '{print $1}')" >> $OUT.new
+echo "sl_link size=$(get_size sl_link) bmap0=$($DEBUGFS -R "bmap sl_link 0" $TMPFILE 2>/dev/null | awk '{print $1}')" >> $OUT.new
+echo "of_unlk: $($DEBUGFS -R "testi <$I_OFU>" $TMPFILE 2>/dev/null)" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 2. Orphan-file block with bad magic/checksum alongside valid per-CPU block ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O orphan_file,metadata_csum,^metadata_csum_seed $TMPFILE 2M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K bad_blk_f
+set_inode_field bad_blk_f mode 0100644
+write $DATA4K good_blk_f
+set_inode_field good_blk_f mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+ORPHAN_INO=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Orphan file inode:/{print $4}')
+ORPHAN_GEN=$($DEBUGFS -R "stat <$ORPHAN_INO>" $TMPFILE 2>/dev/null | awk '/Generation:/{print $2}')
+ORPHAN_B0=$($DEBUGFS -R "bmap <$ORPHAN_INO> 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+ORPHAN_B1=$($DEBUGFS -R "bmap <$ORPHAN_INO> 1" $TMPFILE 2>/dev/null | awk '{print $1}')
+I_BAD=$($DEBUGFS -R "stat bad_blk_f" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+I_GOOD=$($DEBUGFS -R "stat good_blk_f" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field bad_blk_f size 0
+set_inode_field good_blk_f size 0
+feature orphan_present
+set_super_value state 2
+quit
+EOF
+# Block 0: entry with corrupted magic (not trusted by Pass 0)
+write_orphan_block_csum $TMPFILE $ORPHAN_INO $ORPHAN_GEN $ORPHAN_B0 $I_BAD
+write_le32 0 | dd of=$TMPFILE bs=1 seek=$((ORPHAN_B0 * 1024 + 1016)) conv=notrunc 2>/dev/null
+# Block 1: valid magic + valid checksum (collected by Pass 0)
+write_orphan_block_csum $TMPFILE $ORPHAN_INO $ORPHAN_GEN $ORPHAN_B1 $I_GOOD
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+echo "bad_blk_f size=$(get_size bad_blk_f) (expanded, untrusted)" >> $OUT.new
+echo "good_blk_f size=$(get_size good_blk_f) bmap0=$($DEBUGFS -R "bmap good_blk_f 0" $TMPFILE 2>/dev/null | awk '{print $1}') (truncated)" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 3. orphan_file with hole and undercounted i_blocks alongside valid block ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O orphan_file,metadata_csum,^metadata_csum_seed $TMPFILE 2M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K hole_f
+set_inode_field hole_f mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+ORPHAN_INO=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Orphan file inode:/{print $4}')
+ORPHAN_GEN=$($DEBUGFS -R "stat <$ORPHAN_INO>" $TMPFILE 2>/dev/null | awk '/Generation:/{print $2}')
+ORPHAN_B2=$($DEBUGFS -R "bmap <$ORPHAN_INO> 2" $TMPFILE 2>/dev/null | awk '{print $1}')
+I_HOLE=$($DEBUGFS -R "stat hole_f" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+punch <$ORPHAN_INO> 1 1
+set_inode_field hole_f size 0
+feature orphan_present
+set_super_value state 2
+quit
+EOF
+write_orphan_block_csum $TMPFILE $ORPHAN_INO $ORPHAN_GEN $ORPHAN_B2 $I_HOLE
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+echo "hole_f size=$(get_size hole_f) bmap0=$($DEBUGFS -R "bmap hole_f 0" $TMPFILE 2>/dev/null | awk '{print $1}')" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 4. Corrupt orphan_file entries referencing journal & orphan_file inodes ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O orphan_file,metadata_csum,^metadata_csum_seed $TMPFILE 2M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K ok_f
+set_inode_field ok_f mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+ORPHAN_INO=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Orphan file inode:/{print $4}')
+ORPHAN_GEN=$($DEBUGFS -R "stat <$ORPHAN_INO>" $TMPFILE 2>/dev/null | awk '/Generation:/{print $2}')
+ORPHAN_B0=$($DEBUGFS -R "bmap <$ORPHAN_INO> 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+I_OK=$($DEBUGFS -R "stat ok_f" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+JNL_SZ_BEFORE=$(get_size "<8>")
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field ok_f size 0
+feature orphan_present
+set_super_value state 2
+quit
+EOF
+write_orphan_block_csum $TMPFILE $ORPHAN_INO $ORPHAN_GEN $ORPHAN_B0 8 $ORPHAN_INO $I_OK
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+JNL_SZ_AFTER=$(get_size "<8>")
+echo "journal size preserved: $([ "$JNL_SZ_BEFORE" = "$JNL_SZ_AFTER" ] && echo ok || echo BAD)" >> $OUT.new
+echo "ok_f size=$(get_size ok_f) bmap0=$($DEBUGFS -R "bmap ok_f 0" $TMPFILE 2>/dev/null | awk '{print $1}')" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 5. Linked orphan_file entry with invalid inode checksum (corrupted i_size) ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O orphan_file,metadata_csum,^metadata_csum_seed $TMPFILE 2M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K bad_csum_f
+set_inode_field bad_csum_f mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+ORPHAN_INO=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Orphan file inode:/{print $4}')
+ORPHAN_GEN=$($DEBUGFS -R "stat <$ORPHAN_INO>" $TMPFILE 2>/dev/null | awk '/Generation:/{print $2}')
+ORPHAN_B0=$($DEBUGFS -R "bmap <$ORPHAN_INO> 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+I_BCS=$($DEBUGFS -R "stat bad_csum_f" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field bad_csum_f size 0
+set_inode_field bad_csum_f checksum 0xdeadbeef
+feature orphan_present
+set_super_value state 2
+quit
+EOF
+write_orphan_block_csum $TMPFILE $ORPHAN_INO $ORPHAN_GEN $ORPHAN_B0 $I_BCS
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+echo "bad_csum_f size=$(get_size bad_csum_f) (rejected from deferred truncation)" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 6. Corrupt orphan_file extent tree with interior ei_leaf past EOF ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O orphan_file,metadata_csum,^metadata_csum_seed $TMPFILE 2M > /dev/null 2>&1
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+ORPHAN_INO=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Orphan file inode:/{print $4}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+extent_open <$ORPHAN_INO>
+root_node
+split_node
+extent_close
+set_inode_field <$ORPHAN_INO> block[4] 999999
+feature orphan_present
+set_super_value state 2
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fy -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 7. Interactive decline on Pass 6 orphan_file/quota after deferred truncation ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O orphan_file,quota,metadata_csum,^metadata_csum_seed $TMPFILE 2M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K decl_f
+set_inode_field decl_f mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+ORPHAN_INO=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/Orphan file inode:/{print $4}')
+ORPHAN_GEN=$($DEBUGFS -R "stat <$ORPHAN_INO>" $TMPFILE 2>/dev/null | awk '/Generation:/{print $2}')
+ORPHAN_B0=$($DEBUGFS -R "bmap <$ORPHAN_INO> 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+I_DECL=$($DEBUGFS -R "stat decl_f" $TMPFILE 2>/dev/null | awk '/Inode:/{print $2; exit}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field decl_f size 0
+feature orphan_present
+set_super_value state 2
+quit
+EOF
+write_orphan_block_csum $TMPFILE $ORPHAN_INO $ORPHAN_GEN $ORPHAN_B0 $I_DECL
+echo nnnnn | E2FSCK_FORCE_INTERACTIVE=y $FSCK -f -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$DEBUGFS -R "stats" $TMPFILE 2>/dev/null | grep "Filesystem state:" >> $OUT.new
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $DATA4K $ORPH_BLK_TMP $CRC_IN $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset -f write_le32 write_orphan_block_csum get_size
+unset OUT EXP DATA4K ORPH_BLK_TMP CRC_IN
+unset ORPHAN_INO ORPHAN_GEN ORPHAN_B0 ORPHAN_B1 ORPHAN_B2
+unset I_OFL I_OFU I_SLL I_BAD I_GOOD I_HOLE I_OK I_BCS I_DECL
+unset JNL_SZ_BEFORE JNL_SZ_AFTER status
+unset v b0 b1 b2 b3 img orphan_ino orphan_gen pblk ino1 ino2 ino3 crc

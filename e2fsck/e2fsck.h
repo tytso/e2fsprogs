@@ -212,7 +212,9 @@ struct resource_track {
 #define E2F_FLAG_ALLOC_OK	0x8000 /* Can we allocate blocks? */
 #define E2F_FLAG_ORPHANS_COLLECTED 0x10000 /* Deferred orphans recorded */
 #define E2F_FLAG_ORPHANS_PROCESSED 0x20000 /* Deferred orphans released */
+#define E2F_FLAG_DEFERRED_RESTART  0x40000 /* Post-Pass-5 deferred restart */
 
+/* E2F_FLAG_DEFERRED_RESTART is intentionally excluded so Run 2 clears it */
 #define E2F_RESET_FLAGS (E2F_FLAG_TIME_INSANE | E2F_FLAG_PROBLEMS_FIXED | \
 			 E2F_FLAG_ORPHANS_COLLECTED | \
 			 E2F_FLAG_ORPHANS_PROCESSED)
@@ -682,6 +684,8 @@ void check_resize_inode(e2fsck_t ctx);
 int check_init_orphan_file(e2fsck_t ctx);
 extern int e2fsck_is_deferred_orphan(e2fsck_t ctx, ext2_ino_t ino);
 extern void e2fsck_reject_deferred_orphan(e2fsck_t ctx, ext2_ino_t ino);
+extern int e2fsck_is_deferred_linked_orphan(e2fsck_t ctx, ext2_ino_t ino,
+					    const struct ext2_inode *inode);
 extern void e2fsck_release_deferred_orphans(e2fsck_t ctx);
 
 /* util.c */

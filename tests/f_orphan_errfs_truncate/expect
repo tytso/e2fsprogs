@@ -1,0 +1,142 @@
+=== 1. Mixed s_last_orphan chain (unlinked1 -> linked_mid -> unlinked2 -> linked_tail) ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Truncating orphaned inode 13 (uid=0, gid=0, mode=0100644, size=1500)
+test_filesys: Truncating orphaned inode 15 (uid=0, gid=0, mode=0100644, size=0)
+test_filesys: Clearing orphaned inode 12 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: Clearing orphaned inode 14 (uid=0, gid=0, mode=0100644, size=4096)
+Restarting e2fsck from the beginning...
+test_filesys: 13/32 files (0.0% non-contiguous), 29/256 blocks
+Exit status is 1
+linked_mid size=1500 bmap2=0
+linked_tail size=0 bmap0=0
+linked_mid tail check: head_bad=0 tail_bad=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/32 files (0.0% non-contiguous), 29/256 blocks
+Exit status is 0
+=== 2. E6: linked orphan with 1 block past block-aligned i_size ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=4096)
+Restarting e2fsck from the beginning...
+test_filesys: 12/32 files (8.3% non-contiguous), 31/256 blocks
+Exit status is 1
+e6_f size=4096 bmap4=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/32 files (8.3% non-contiguous), 31/256 blocks
+Exit status is 0
+=== 3. Indirect-mapped (^extents) linked orphan ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=1500)
+Restarting e2fsck from the beginning...
+test_filesys: 12/32 files (8.3% non-contiguous), 29/256 blocks
+Exit status is 1
+ind_f size=1500 bmap2=0 bmap12=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/32 files (8.3% non-contiguous), 29/256 blocks
+Exit status is 0
+=== 4. bigalloc,quota split-cluster (freed == 0) and multi-cluster linked orphans ===
+-- 4a. bigalloc split-cluster (freed == 0) + Pass 5 bg count fix --
+test_filesys contains a file system with errors, check forced.
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=1024)
+Restarting e2fsck from the beginning...
+test_filesys: 12/128 files (8.3% non-contiguous), 84/1024 blocks
+Exit status is 1
+split_f size=1024 bmap1=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/128 files (8.3% non-contiguous), 84/1024 blocks
+Exit status is 0
+-- 4b. bigalloc multi-cluster linked orphan --
+test_filesys contains a file system with errors, check forced.
+test_filesys: Truncating orphaned inode 13 (uid=0, gid=0, mode=0100644, size=1024)
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (24576, 4) != expected (32768, 4)
+test_filesys: Update quota info for quota type 0.
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (24576, 4) != expected (32768, 4)
+test_filesys: Update quota info for quota type 1.
+Restarting e2fsck from the beginning...
+test_filesys: 13/128 files (7.7% non-contiguous), 88/1024 blocks
+Exit status is 1
+multi_f size=1024 bmap4=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/128 files (7.7% non-contiguous), 88/1024 blocks
+Exit status is 0
+=== 5. s_state = 3 (EXT2_VALID_FS | EXT2_ERROR_FS) with tail-only linked orphan ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=0)
+Restarting e2fsck from the beginning...
+test_filesys: 12/32 files (0.0% non-contiguous), 27/256 blocks
+Exit status is 1
+tail_only size=0 bmap0=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/32 files (0.0% non-contiguous), 27/256 blocks
+Exit status is 0
+=== 6. Multi-group metadata_csum with UNINIT group count fix before deferred restart ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=0)
+Restarting e2fsck from the beginning...
+test_filesys: 12/1024 files (0.0% non-contiguous), 666/4096 blocks
+Exit status is 1
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/1024 files (0.0% non-contiguous), 666/4096 blocks
+Exit status is 0
+=== 7. e2fsck -b <backup_sb> with linked deferred truncation restart ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Padding at end of inode bitmap is not set. FIXED.
+test_filesys: Group 0 block bitmap does not match checksum.
+FIXED.
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=0)
+Restarting e2fsck from the beginning...
+test_filesys: 12/256 files (0.0% non-contiguous), 213/2048 blocks
+Exit status is 1
+bsb_f size=0 bmap0=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/256 files (0.0% non-contiguous), 213/2048 blocks
+Exit status is 0
+=== 8. 128-byte inode (-I 128) with quota and linked deferred truncation ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=0)
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (13312, 3) != expected (17408, 3)
+test_filesys: Update quota info for quota type 0.
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (13312, 3) != expected (17408, 3)
+test_filesys: Update quota info for quota type 1.
+Restarting e2fsck from the beginning...
+test_filesys: 12/64 files (16.7% non-contiguous), 40/512 blocks
+Exit status is 1
+sm_f size=0 bmap0=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/64 files (16.7% non-contiguous), 40/512 blocks
+Exit status is 0

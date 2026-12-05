@@ -72,6 +72,7 @@ struct process_block_struct {
 	int		truncating;
 	e2_blkcnt_t	truncate_block;
 	int		truncated_blocks;
+	int		has_blocks_to_truncate;
 	int		abort;
 	errcode_t	errcode;
 	blk64_t		last_cluster;
@@ -156,6 +157,7 @@ static int release_inode_block(ext2_filsys fs,
 		}
 		*block_nr = 0;
 		retval |= BLOCK_CHANGED;
+		pb->has_blocks_to_truncate = 1;
 	}
 
 	if (blockcnt >= 0) {
@@ -238,6 +240,9 @@ static int check_inode_block(ext2_filsys fs,
 		}
 	}
 
+	if (pb->truncating && blockcnt >= 0 && blockcnt >= pb->truncate_block)
+		pb->has_blocks_to_truncate = 1;
+
 	return 0;
 }
 
@@ -248,7 +253,8 @@ static int check_inode_block(ext2_filsys fs,
  */
 static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 				struct ext2_inode_large *inode, char *block_buf,
-				struct problem_context *pctx)
+				struct problem_context *pctx,
+				int *truncated_out, int *tail_zeroed_out)
 {
 	struct process_block_struct 	pb;
 	ext2_filsys			fs = ctx->fs;
@@ -257,6 +263,11 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 	unsigned int			truncate_offset = 0;
 	__u32				count;
 	int				counts_for_quota;
+
+	if (truncated_out)
+		*truncated_out = 0;
+	if (tail_zeroed_out)
+		*tail_zeroed_out = 0;
 
 	counts_for_quota = ctx->qctx &&
 		e2fsck_inode_counts_for_quota(fs, ino, EXT2_INODE(inode));
@@ -289,6 +300,7 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 		pb.truncate_block = 0;
 	}
 	pb.truncated_blocks = 0;
+	pb.has_blocks_to_truncate = 0;
 	if (pb.truncating && (inode->i_flags & EXT4_EXTENTS_FL) &&
 	    !(inode->i_flags & EXT4_INLINE_DATA_FL)) {
 		blk64_t	before = ext2fs_free_blocks_count(fs->super);
@@ -319,19 +331,23 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 		if (pb.abort)
 			return 1;
 
-		retval = ext2fs_punch(fs, ino, EXT2_INODE(inode), block_buf,
-				      (blk64_t) pb.truncate_block, ~0ULL);
-		after = ext2fs_free_blocks_count(fs->super);
-		freed = (after > before) ? (after - before) : 0;
-		ctx->free_blocks += freed;
-		if (freed && counts_for_quota)
-			quota_data_sub(ctx->qctx, inode, ino,
-				       freed * fs->blocksize);
-		if (retval) {
-			com_err("release_inode_blocks", retval,
-				_("while calling ext2fs_punch for inode %u"),
-				ino);
-			return 1;
+		if (pb.has_blocks_to_truncate) {
+			retval = ext2fs_punch(fs, ino, EXT2_INODE(inode),
+					      block_buf,
+					      (blk64_t) pb.truncate_block,
+					      ~0ULL);
+			after = ext2fs_free_blocks_count(fs->super);
+			freed = (after > before) ? (after - before) : 0;
+			ctx->free_blocks += freed;
+			if (freed && counts_for_quota)
+				quota_data_sub(ctx->qctx, inode, ino,
+					       freed * fs->blocksize);
+			if (retval) {
+				com_err("release_inode_blocks", retval,
+					_("while calling ext2fs_punch for inode %u"),
+					ino);
+				return 1;
+			}
 		}
 	} else {
 		retval = ext2fs_block_iterate3(fs, ino,
@@ -348,9 +364,18 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 			return 1;
 	}
 
+	if (truncated_out &&
+	    (pb.has_blocks_to_truncate || pb.truncated_blocks > 0))
+		*truncated_out = 1;
+
 	/* Refresh the inode since the block map may have changed */
-	e2fsck_read_inode_full(ctx, ino, EXT2_INODE(inode), sizeof(*inode),
-			       "release_inode_blocks");
+	retval = ext2fs_read_inode_full(fs, ino, EXT2_INODE(inode),
+					sizeof(*inode));
+	if (retval) {
+		com_err("release_inode_blocks", retval,
+			_("while reading inode %u"), ino);
+		return 1;
+	}
 
 	if (pb.truncated_blocks)
 		ext2fs_iblk_sub_blocks(fs, EXT2_INODE(inode),
@@ -390,6 +415,9 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 				return 1;
 			}
 			if (blk && !(ret_flags & BMAP_RET_UNINIT)) {
+				unsigned int j;
+				int tail_nonzero = 0;
+
 				retval = io_channel_read_blk64(fs->io, blk, 1,
 							       pb.buf);
 				if (retval) {
@@ -398,15 +426,29 @@ static int release_inode_blocks(e2fsck_t ctx, ext2_ino_t ino,
 						(unsigned long long) blk, ino);
 					return 1;
 				}
-				memset(pb.buf + truncate_offset, 0,
-				       fs->blocksize - truncate_offset);
-				retval = io_channel_write_blk64(fs->io, blk, 1,
-								pb.buf);
-				if (retval) {
-					com_err("release_inode_blocks", retval,
-						_("while writing block %llu of inode %u"),
-						(unsigned long long) blk, ino);
-					return 1;
+				for (j = truncate_offset; j < fs->blocksize;
+				     j++) {
+					if (pb.buf[j] != 0) {
+						tail_nonzero = 1;
+						break;
+					}
+				}
+				if (tail_nonzero) {
+					memset(pb.buf + truncate_offset, 0,
+					       fs->blocksize - truncate_offset);
+					retval = io_channel_write_blk64(fs->io,
+							blk, 1, pb.buf);
+					if (retval) {
+						com_err("release_inode_blocks",
+							retval,
+							_("while writing block %llu of inode %u"),
+							(unsigned long long) blk,
+							ino);
+						return 1;
+					}
+					ext2fs_mark_changed(fs);
+					if (tail_zeroed_out)
+						*tail_zeroed_out = 1;
 				}
 			}
 		}
@@ -517,7 +559,8 @@ static int release_orphan_inode(e2fsck_t ctx, ext2_ino_t *ino, char *block_buf)
 		return 1;
 	}
 
-	if (release_inode_blocks(ctx, *ino, &inode, block_buf, &pctx))
+	if (release_inode_blocks(ctx, *ino, &inode, block_buf, &pctx,
+				 NULL, NULL))
 		return 1;
 
 	if (!inode.i_links_count) {
@@ -745,6 +788,20 @@ void e2fsck_reject_deferred_orphan(e2fsck_t ctx, ext2_ino_t ino)
 	ext2fs_unmark_inode_bitmap2(ctx->deferred_orphans, ino);
 }
 
+int e2fsck_is_deferred_linked_orphan(e2fsck_t ctx, ext2_ino_t ino,
+				     const struct ext2_inode *inode)
+{
+	if (!inode->i_links_count || !LINUX_S_ISREG(inode->i_mode))
+		return 0;
+	if (inode->i_flags & (EXT4_VERITY_FL | EXT4_INLINE_DATA_FL |
+			      EXT4_EA_INODE_FL))
+		return 0;
+	if (ext2fs_has_feature_shared_blocks(ctx->fs->super) &&
+	    !(ctx->options & E2F_OPT_UNSHARE_BLOCKS))
+		return 0;
+	return e2fsck_is_deferred_orphan(ctx, ino);
+}
+
 struct collect_orphan_block_data {
 	ext2fs_inode_bitmap	orphan_map;
 	char			*buf;
@@ -940,7 +997,9 @@ void e2fsck_release_deferred_orphans(e2fsck_t ctx)
 	struct ext2_inode_large inode;
 	ext2fs_bitmap_iterate iter = NULL;
 	ext2_ino_t ino;
+	char *block_buf;
 	errcode_t retval;
+	int any_truncated = 0;
 	int any_modified = 0;
 	int had_error = 0;
 
@@ -954,11 +1013,93 @@ void e2fsck_release_deferred_orphans(e2fsck_t ctx)
 	    ctx->invalid_bitmaps || !ext2fs_test_valid(fs))
 		return;
 
+	if (!fs->block_map || !fs->inode_map)
+		e2fsck_read_bitmaps(ctx);
+
+	block_buf = (char *) e2fsck_allocate_memory(ctx, fs->blocksize * 4,
+						    "block iterate buffer");
+
+	/*
+	 * Phase A: truncate all eligible live linked orphans without altering
+	 * i_dtime links yet.  If any truncation fails, the on-disk orphan
+	 * chain and orphan_file stay intact for the next run.
+	 */
 	retval = ext2fs_begin_iterate_inode_bitmap(ctx->deferred_orphans,
 						   0, 0, &iter);
 	if (retval) {
 		com_err("e2fsck_release_deferred_orphans", retval,
 			_("while beginning deferred orphan iteration"));
+		ext2fs_free_mem(&block_buf);
+		ext2fs_unmark_valid(fs);
+		return;
+	}
+
+	while (ext2fs_iterate_inode_bitmap(iter, &ino)) {
+		int ino_truncated = 0, ino_tail_zeroed = 0;
+
+		if (!is_valid_orphan_ino(fs, ino))
+			continue;
+		if (!ext2fs_test_inode_bitmap2(fs->inode_map, ino))
+			continue;
+
+		memset(&inode, 0, sizeof(inode));
+		clear_problem_context(&pctx);
+		retval = ext2fs_read_inode_full(fs, ino, EXT2_INODE(&inode),
+						sizeof(inode));
+		if (retval) {
+			com_err("e2fsck_release_deferred_orphans", retval,
+				_("while reading inode %u"), ino);
+			had_error = 1;
+			break;
+		}
+		if (!e2fsck_is_deferred_linked_orphan(ctx, ino,
+						      EXT2_INODE(&inode)))
+			continue;
+
+		pctx.ino = ino;
+		pctx.inode = EXT2_INODE(&inode);
+		pctx.str = _("Truncating");
+		fix_problem(ctx, PR_0_ORPHAN_CLEAR_INODE, &pctx);
+
+		if (release_inode_blocks(ctx, ino, &inode, block_buf, &pctx,
+					 &ino_truncated, &ino_tail_zeroed)) {
+			had_error = 1;
+			break;
+		}
+		if (ino_truncated && !(inode.i_flags & EXT4_EXTENTS_FL)) {
+			retval = ext2fs_write_inode_full(fs, ino,
+							 EXT2_INODE(&inode),
+							 sizeof(inode));
+			if (retval) {
+				com_err("e2fsck_release_deferred_orphans",
+					retval, _("while writing inode %u"),
+					ino);
+				had_error = 1;
+				break;
+			}
+		}
+		any_truncated |= ino_truncated;
+		any_modified |= (ino_truncated | ino_tail_zeroed);
+	}
+	ext2fs_end_iterate_bitmap(iter);
+	iter = NULL;
+
+	if (had_error) {
+		ext2fs_free_mem(&block_buf);
+		ext2fs_unmark_valid(fs);
+		return;
+	}
+
+	/*
+	 * Phase B: finalize i_dtime for unlinked and linked members, then
+	 * clear s_last_orphan once all Phase A truncations succeeded.
+	 */
+	retval = ext2fs_begin_iterate_inode_bitmap(ctx->deferred_orphans,
+						   0, 0, &iter);
+	if (retval) {
+		com_err("e2fsck_release_deferred_orphans", retval,
+			_("while beginning deferred orphan iteration"));
+		ext2fs_free_mem(&block_buf);
 		ext2fs_unmark_valid(fs);
 		return;
 	}
@@ -1003,10 +1144,51 @@ void e2fsck_release_deferred_orphans(e2fsck_t ctx)
 				break;
 			}
 			any_modified = 1;
+		} else if (ext2fs_test_inode_bitmap2(fs->inode_map, ino) &&
+			   e2fsck_is_deferred_linked_orphan(ctx, ino,
+							EXT2_INODE(&inode))) {
+			if (inode.i_dtime != 0) {
+				inode.i_dtime = 0;
+				retval = ext2fs_write_inode_full(fs, ino,
+							EXT2_INODE(&inode),
+							sizeof(inode));
+				if (retval) {
+					com_err("e2fsck_release_deferred_orphans",
+						retval,
+						_("while writing inode %u"),
+						ino);
+					ext2fs_unmark_valid(fs);
+					had_error = 1;
+					break;
+				}
+				any_modified = 1;
+			}
+		} else if (ext2fs_test_inode_bitmap2(fs->inode_map, ino) &&
+			   inode.i_links_count > 0 &&
+			   (inode.i_flags & EXT4_EA_INODE_FL) &&
+			   inode.i_dtime != 0) {
+			/*
+			 * Clear stale i_dtime if Pass 1 promoted this inode
+			 * to EXT4_EA_INODE_FL after scanning it.
+			 */
+			inode.i_dtime = 0;
+			retval = ext2fs_write_inode_full(fs, ino,
+							 EXT2_INODE(&inode),
+							 sizeof(inode));
+			if (retval) {
+				com_err("e2fsck_release_deferred_orphans",
+					retval, _("while writing inode %u"),
+					ino);
+				ext2fs_unmark_valid(fs);
+				had_error = 1;
+				break;
+			}
+			any_modified = 1;
 		}
 	}
 	ext2fs_end_iterate_bitmap(iter);
 
+	ext2fs_free_mem(&block_buf);
 	if (had_error)
 		return;
 
@@ -1021,6 +1203,11 @@ void e2fsck_release_deferred_orphans(e2fsck_t ctx)
 	ext2fs_free_inode_bitmap(ctx->deferred_orphans);
 	ctx->deferred_orphans = NULL;
 	ctx->flags |= E2F_FLAG_ORPHANS_PROCESSED;
+
+	if (any_truncated) {
+		ctx->flags |= E2F_FLAG_RESTART | E2F_FLAG_DEFERRED_RESTART;
+		ctx->use_superblock = 0;
+	}
 }
 
 /*

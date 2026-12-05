@@ -1974,7 +1974,8 @@ no_journal:
 	}
 
 	if (!ctx->deferred_orphans &&
-	    run_result != E2F_FLAG_RESTART) {
+	    (run_result != E2F_FLAG_RESTART ||
+	     (ctx->flags & E2F_FLAG_DEFERRED_RESTART))) {
 		if (ext2fs_has_feature_orphan_file(fs->super)) {
 			int ret;
 
@@ -2050,7 +2051,8 @@ no_journal:
 		}
 	}
 check_quotas:
-	if (run_result == E2F_FLAG_RESTART) {
+	if (run_result == E2F_FLAG_RESTART &&
+	    !(ctx->flags & E2F_FLAG_DEFERRED_RESTART)) {
 		if (ctx->qctx)
 			quota_release_context(&ctx->qctx);
 	} else if (ctx->qctx && !ctx->invalid_bitmaps) {
@@ -2076,6 +2078,18 @@ check_quotas:
 	}
 
 	if (run_result == E2F_FLAG_RESTART) {
+		if ((ctx->flags & E2F_FLAG_DEFERRED_RESTART) &&
+		    !ext2fs_test_valid(fs)) {
+			ctx->flags &= ~(E2F_FLAG_RESTART |
+					E2F_FLAG_DEFERRED_RESTART);
+			goto cleanup;
+		}
+		if ((ctx->flags & E2F_FLAG_DEFERRED_RESTART) &&
+		    !ctx->invalid_bitmaps && ctx->fs->inode_map) {
+			pctx.errcode = ext2fs_set_gdt_csum(ctx->fs);
+			if (pctx.errcode)
+				fix_problem(ctx, PR_6_SET_BG_CHECKSUM, &pctx);
+		}
 		log_out(ctx, "%s",
 			_("Restarting e2fsck from the beginning...\n"));
 		was_changed |= ext2fs_test_changed(fs);

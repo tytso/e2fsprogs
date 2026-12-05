@@ -1,0 +1,174 @@
+=== 1a. s_last_orphan cycle (A -> B -> A) ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Clearing orphaned inode 12 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: Clearing orphaned inode 13 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: 11/32 files (0.0% non-contiguous), 27/256 blocks
+Exit status is 1
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 11/32 files (0.0% non-contiguous), 27/256 blocks
+Exit status is 0
+=== 1b. Out-of-range pointer + unreachable refugee still halts -p ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Inodes that were part of a corrupted orphan linked list found.  
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+=== 1c. Checksum-invalid inode mid-chain stops walk and halts -p ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Inodes that were part of a corrupted orphan linked list found.  
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+=== 2a. Linked directory member rejected back to legacy Pass 1 ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Inodes that were part of a corrupted orphan linked list found.  
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+=== 2b. Linked EXT4_VERITY_FL member with i_dtime == s_inodes_count ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Inodes that were part of a corrupted orphan linked list found.  
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+Pass 1: Checking inodes, blocks, and sizes
+Inodes that were part of a corrupted orphan linked list found.  Fix? yes
+
+Inode 12 was part of the orphaned inode list.  FIXED.
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 12/32 files (8.3% non-contiguous), 31/256 blocks
+Exit status is 1
+verity_f size=1024 merkle_preserved=ok last_orphan=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/32 files (8.3% non-contiguous), 31/256 blocks
+Exit status is 0
+=== 2c. shared_blocks without -E unshare_blocks does not truncate/zero shared blocks ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Inode 13, i_size is 512, should be 2048.  FIXED.
+test_filesys: 13/32 files (15.4% non-contiguous), 31/256 blocks
+Exit status is 1
+shared_blocks live_s data intact: ok
+last_orphan=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/32 files (15.4% non-contiguous), 31/256 blocks
+Exit status is 0
+=== 3. Sequential -p -> -y with duplicate block between linked orphan and live file ===
+-- 3a. e2fsck -p halts on dup block and preserves s_last_orphan --
+test_filesys contains a file system with errors, check forced.
+test_filesys: Duplicate or bad block in use!
+test_filesys: Multiply-claimed block(s) in inode 12: 18
+test_filesys: Multiply-claimed block(s) in inode 13: 18
+test_filesys: (There are 2 inodes containing multiply-claimed blocks.)
+
+test_filesys: File /live_f (inode #12, mod time Sun Sep 13 12:26:40 2020) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+test_filesys: 	/dup_orph (inode #13, mod time Sun Sep 13 12:26:40 2020)
+test_filesys: 
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+First orphan inode:       13
+-- 3b. e2fsck -y on same image resolves dup and truncates without growing i_size --
+test_filesys contains a file system with errors, check forced.
+Pass 1: Checking inodes, blocks, and sizes
+
+Running additional passes to resolve blocks claimed by more than one inode...
+Pass 1B: Rescanning for multiply-claimed blocks
+Multiply-claimed block(s) in inode 12: 18
+Multiply-claimed block(s) in inode 13: 18
+Pass 1C: Scanning directories for inodes with multiply-claimed blocks
+Pass 1D: Reconciling multiply-claimed blocks
+(There are 2 inodes containing multiply-claimed blocks.)
+
+File /live_f (inode #12, mod time Sun Sep 13 12:26:40 2020) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/dup_orph (inode #13, mod time Sun Sep 13 12:26:40 2020)
+Clone multiply-claimed blocks? yes
+
+File /dup_orph (inode #13, mod time Sun Sep 13 12:26:40 2020) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/live_f (inode #12, mod time Sun Sep 13 12:26:40 2020)
+Multiply-claimed blocks already reassigned or cloned.
+
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Truncating orphaned inode 13 (uid=0, gid=0, mode=0100644, size=1024)
+Restarting e2fsck from the beginning...
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 13/32 files (7.7% non-contiguous), 32/256 blocks
+Exit status is 1
+dup_orph size=1024 bmap1=0 bmap2=0
+live_f data intact: ok
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/32 files (7.7% non-contiguous), 32/256 blocks
+Exit status is 0
+=== 4. Linked orphan + quota + unrelated Pass 2 early restart (PR_2_INOREF_IN_UNUSED) ===
+test_filesys contains a file system with errors, check forced.
+test_filesys: Entry 'hi_file' in / (2) references inode 14 found in group 0's unused inodes area.
+FIXED.
+Restarting e2fsck from the beginning...
+test_filesys: Truncating orphaned inode 12 (uid=0, gid=0, mode=0100644, size=0)
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (17408, 4) != expected (21504, 4)
+test_filesys: Update quota info for quota type 0.
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (17408, 4) != expected (21504, 4)
+test_filesys: Update quota info for quota type 1.
+Restarting e2fsck from the beginning...
+test_filesys: 13/64 files (15.4% non-contiguous), 52/512 blocks
+Exit status is 1
+q_orph size=0 bmap0=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/64 files (15.4% non-contiguous), 52/512 blocks
+Exit status is 0
+=== 5. Early Pass 2 restart on EXT2_ERROR_FS + orphan_file + ORPHAN_PRESENT (0 deferred) ===
+test_filesys: Entry 'hi_of' in / (2) references inode 14 found in group 0's unused inodes area.
+FIXED.
+Restarting e2fsck from the beginning...
+test_filesys: Orphan file (inode 12) block 0 is not clean.
+CLEARED.
+test_filesys: 13/256 files (7.7% non-contiguous), 1150/2048 blocks
+Exit status is 1
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/256 files (7.7% non-contiguous), 1150/2048 blocks
+Exit status is 0

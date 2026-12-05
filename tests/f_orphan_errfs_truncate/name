@@ -1,0 +1,1 @@
+truncate linked orphans after pass 5 when EXT2_ERROR_FS is set

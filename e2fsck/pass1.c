@@ -1231,6 +1231,7 @@ void e2fsck_pass1(e2fsck_t ctx)
 	unsigned int	bufsize;
 	int		failed_csum = 0;
 	int		in_deferred = 0, is_deferred_unlinked = 0;
+	int		is_deferred_linked = 0;
 	ext2_ino_t	ino_threshold = 0;
 	dgrp_t		ra_group = 0;
 	struct ea_quota	ea_ibody_quota;
@@ -1499,28 +1500,24 @@ void e2fsck_pass1(e2fsck_t ctx)
 			!inode->i_links_count && inode->i_mode &&
 			(inode->i_dtime == 0 ||
 			 inode->i_dtime <= fs->super->s_inodes_count);
-		if (in_deferred && !is_deferred_unlinked)
+		is_deferred_linked = in_deferred && !failed_csum &&
+			e2fsck_is_deferred_linked_orphan(ctx, ino, inode);
+		if (in_deferred && !is_deferred_unlinked && !is_deferred_linked)
 			e2fsck_reject_deferred_orphan(ctx, ino);
 
 		/*
-		 * Check for inodes who might have been part of the
-		 * orphaned list linked list.  They should have gotten
-		 * dealt with by now, unless the list had somehow been
-		 * corrupted.
-		 *
-		 * FIXME: In the future, inodes which are still in use
-		 * (and which are therefore) pending truncation should
-		 * be handled specially.  Right now we just clear the
-		 * dtime field, and the normal e2fsck handling of
-		 * inodes where i_size and the inode blocks are
-		 * inconsistent is to fix i_size, instead of releasing
-		 * the extra blocks.  This won't catch the inodes that
-		 * was at the end of the orphan list, but it's better
-		 * than nothing.  The right answer is that there
-		 * shouldn't be any bugs in the orphan list handling.  :-)
+		 * Check for inodes that might have been part of the orphan
+		 * linked list.  Normally Pass 0 release_orphan_inodes() has
+		 * already processed them; when EXT2_ERROR_FS was set, valid
+		 * members were collected into ctx->deferred_orphans instead
+		 * so Pass 1-5 can verify the filesystem first and
+		 * e2fsck_release_deferred_orphans() can truncate linked
+		 * members and finalize i_dtime after Pass 5.  Any remaining
+		 * low-dtime inode (unreachable refugee or ineligible member)
+		 * is reported via PR_1_LOW_DTIME.
 		 */
-		if (!is_deferred_unlinked && inode->i_dtime &&
-		    low_dtime_check &&
+		if (!is_deferred_unlinked && !is_deferred_linked &&
+		    inode->i_dtime && low_dtime_check &&
 		    inode->i_dtime <= ctx->fs->super->s_inodes_count) {
 			if (fix_problem(ctx, PR_1_LOW_DTIME, &pctx)) {
 				if (inode->i_links_count)
@@ -1934,7 +1931,7 @@ void e2fsck_pass1(e2fsck_t ctx)
 		 * should keep the file, not delete it.
 		 *
 		 */
-		if (inode->i_dtime) {
+		if (inode->i_dtime && !is_deferred_linked) {
 			if (fix_problem(ctx, PR_1_SET_DTIME, &pctx)) {
 				inode->i_dtime = 0;
 				e2fsck_write_inode(ctx, ino, inode, "pass1");
@@ -3736,7 +3733,8 @@ static void check_blocks(e2fsck_t ctx, struct problem_context *pctx,
 		if ((pb.last_init_lblock >= 0) &&
 		    /* Do not allow initialized allocated blocks past i_size*/
 		    (size < (__u64)pb.last_init_lblock * fs->blocksize) &&
-		    !(inode->i_flags & EXT4_VERITY_FL))
+		    !(inode->i_flags & EXT4_VERITY_FL) &&
+		    !e2fsck_is_deferred_linked_orphan(ctx, ino, inode))
 			bad_size = 3;
 		else if (!(extent_fs && (inode->i_flags & EXT4_EXTENTS_FL)) &&
 			 size > ext2_max_sizes[fs->super->s_log_block_size])

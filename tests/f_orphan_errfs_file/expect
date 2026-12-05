@@ -1,0 +1,155 @@
+=== 1. orphan_file + ORPHAN_PRESENT + quota + metadata_csum + s_last_orphan ===
+test_filesys: Truncating orphaned inode 13 (uid=0, gid=0, mode=0100644, size=1024)
+test_filesys: Truncating orphaned inode 15 (uid=0, gid=0, mode=0100644, size=0)
+test_filesys: Clearing orphaned inode 14 (uid=0, gid=0, mode=0100644, size=4096)
+test_filesys: Orphan file (inode 12) block 0 is not clean.
+CLEARED.
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (14336, 4) != expected (25600, 5)
+test_filesys: Update quota info for quota type 0.
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (14336, 4) != expected (25600, 5)
+test_filesys: Update quota info for quota type 1.
+Restarting e2fsck from the beginning...
+test_filesys: 14/256 files (21.4% non-contiguous), 1159/2048 blocks
+Exit status is 1
+of_link size=1024 bmap1=0
+sl_link size=0 bmap0=0
+of_unlk: Inode 14 is not in use
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 14/256 files (21.4% non-contiguous), 1159/2048 blocks
+Exit status is 0
+=== 2. Orphan-file block with bad magic/checksum alongside valid per-CPU block ===
+test_filesys: Inode 13, i_size is 0, should be 4096.  FIXED.
+test_filesys: Truncating orphaned inode 14 (uid=0, gid=0, mode=0100644, size=0)
+test_filesys: Orphan file (inode 12) block 0 is not clean.
+CLEARED.
+Restarting e2fsck from the beginning...
+test_filesys: 14/256 files (7.1% non-contiguous), 1150/2048 blocks
+Exit status is 1
+bad_blk_f size=4096 (expanded, untrusted)
+good_blk_f size=0 bmap0=0 (truncated)
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 14/256 files (7.1% non-contiguous), 1150/2048 blocks
+Exit status is 0
+=== 3. orphan_file with hole and undercounted i_blocks alongside valid block ===
+test_filesys: Truncating orphaned inode 13 (uid=0, gid=0, mode=0100644, size=0)
+test_filesys: Orphan file (inode 12) block 2 is not clean.
+CLEARED.
+Restarting e2fsck from the beginning...
+test_filesys: 13/256 files (15.4% non-contiguous), 1145/2048 blocks
+Exit status is 1
+hole_f size=0 bmap0=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/256 files (15.4% non-contiguous), 1145/2048 blocks
+Exit status is 0
+=== 4. Corrupt orphan_file entries referencing journal & orphan_file inodes ===
+test_filesys: Truncating orphaned inode 13 (uid=0, gid=0, mode=0100644, size=0)
+test_filesys: Orphan file (inode 12) block 0 is not clean.
+CLEARED.
+Restarting e2fsck from the beginning...
+test_filesys: 13/256 files (7.7% non-contiguous), 1146/2048 blocks
+Exit status is 1
+journal size preserved: ok
+ok_f size=0 bmap0=0
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/256 files (7.7% non-contiguous), 1146/2048 blocks
+Exit status is 0
+=== 5. Linked orphan_file entry with invalid inode checksum (corrupted i_size) ===
+test_filesys: Inode 13, i_size is 0, should be 4096.  FIXED.
+test_filesys: Orphan file (inode 12) block 0 is not clean.
+CLEARED.
+test_filesys: 13/256 files (7.7% non-contiguous), 1150/2048 blocks
+Exit status is 1
+bad_csum_f size=4096 (rejected from deferred truncation)
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 13/256 files (7.7% non-contiguous), 1150/2048 blocks
+Exit status is 0
+=== 6. Corrupt orphan_file extent tree with interior ei_leaf past EOF ===
+test_filesys: Inode 12 has an invalid extent
+	(logical block 0, invalid physical block 999999, len 32)
+
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+Pass 1: Checking inodes, blocks, and sizes
+Inode 12 has an invalid extent
+	(logical block 0, invalid physical block 999999, len 32)
+Clear? yes
+
+Inode 12 extent tree (at level 1) could be shorter.  Optimize? yes
+
+Inode 12, i_blocks is 66, should be 0.  Fix? yes
+
+Pass 1E: Optimizing extent trees
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -(1114--1146)
+Fix? yes
+
+Free blocks count wrong for group #0 (901, counted=934).
+Fix? yes
+
+Free blocks count wrong (901, counted=934).
+Fix? yes
+
+Orphan file (inode 12) contains hole at block 0.
+Failed to initialize orphan file.
+Recreate? yes
+
+Creating orphan file (32 blocks):  Done.
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+test_filesys: 12/256 files (8.3% non-contiguous), 1146/2048 blocks
+Exit status is 1
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test_filesys: 12/256 files (8.3% non-contiguous), 1146/2048 blocks
+Exit status is 0
+=== 7. Interactive decline on Pass 6 orphan_file/quota after deferred truncation ===
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Truncating orphaned inode 13 (uid=0, gid=0, mode=0100644, size=0)
+Orphan file (inode 12) block 0 is not clean.
+Clear<y>? no
+Failed to initialize orphan file.
+Recreate<y>? no
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (13312, 3) != expected (17408, 3)
+Update quota info for quota type 0<y>? no
+[QUOTA WARNING] Usage inconsistent for ID 0:actual (13312, 3) != expected (17408, 3)
+Update quota info for quota type 1<y>? no
+
+test_filesys: ***** FILE SYSTEM WAS MODIFIED *****
+
+test_filesys: ********** WARNING: Filesystem still has errors **********
+
+test_filesys: 13/256 files (23.1% non-contiguous), 1158/2048 blocks
+Exit status is 4
+Filesystem state:         not clean with errors

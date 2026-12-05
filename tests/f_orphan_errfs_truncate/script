@@ -1,0 +1,312 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+DATA4K=$test_name.4k.tmp
+DATA5K=$test_name.5k.tmp
+DATA10K=$test_name.10k.tmp
+DATA12K=$test_name.12k.tmp
+DATA16K=$test_name.16k.tmp
+TAIL_BLK=$test_name.tail.tmp
+
+dd if=/dev/zero bs=1k count=4 2>/dev/null | tr '\0' 'M' > $DATA4K
+dd if=/dev/zero bs=1k count=5 2>/dev/null | tr '\0' 'E' > $DATA5K
+dd if=/dev/zero bs=1k count=10 2>/dev/null | tr '\0' 'T' > $DATA10K
+dd if=/dev/zero bs=1k count=12 2>/dev/null | tr '\0' 'B' > $DATA12K
+dd if=/dev/zero bs=1k count=16 2>/dev/null | tr '\0' 'I' > $DATA16K
+rm -f $OUT.new
+
+echo "=== 1. Mixed s_last_orphan chain (unlinked1 -> linked_mid -> unlinked2 -> linked_tail) ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K u1
+set_inode_field u1 mode 0100644
+write $DATA4K linked_mid
+set_inode_field linked_mid mode 0100644
+write $DATA4K u2
+set_inode_field u2 mode 0100644
+write $DATA10K linked_tail
+set_inode_field linked_tail mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field u1 links_count 0
+set_inode_field u1 dtime 13
+unlink u1
+set_inode_field linked_mid size 1500
+set_inode_field linked_mid dtime 14
+set_inode_field u2 links_count 0
+set_inode_field u2 dtime 15
+unlink u2
+set_inode_field linked_tail size 0
+set_inode_field linked_tail dtime 0
+set_super_value last_orphan 12
+set_super_value state 2
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+MID_SZ=$($DEBUGFS -R "stat linked_mid" $TMPFILE 2>/dev/null | awk '/Size:/{for (i=1;i<=NF;i++) if ($i=="Size:") {print $(i+1); exit}}')
+MID_B1=$($DEBUGFS -R "bmap linked_mid 1" $TMPFILE 2>/dev/null | awk '{print $1}')
+MID_B2=$($DEBUGFS -R "bmap linked_mid 2" $TMPFILE 2>/dev/null | awk '{print $1}')
+TAIL_SZ=$($DEBUGFS -R "stat linked_tail" $TMPFILE 2>/dev/null | awk '/Size:/{for (i=1;i<=NF;i++) if ($i=="Size:") {print $(i+1); exit}}')
+TAIL_B0=$($DEBUGFS -R "bmap linked_tail 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+echo "linked_mid size=$MID_SZ bmap2=$MID_B2" >> $OUT.new
+echo "linked_tail size=$TAIL_SZ bmap0=$TAIL_B0" >> $OUT.new
+# Verify block 1 bytes 0..475 (offsets 1024..1499) are 'M' and 476..1023 are zero
+dd if=$TMPFILE of=$TAIL_BLK bs=1024 skip=$MID_B1 count=1 2>/dev/null
+HEAD_BAD=$(dd if=$TAIL_BLK bs=1 count=476 2>/dev/null | tr -d 'M' | wc -c | awk '{print $1}')
+TAIL_BAD=$(dd if=$TAIL_BLK bs=1 skip=476 count=548 2>/dev/null | tr -d '\0' | wc -c | awk '{print $1}')
+echo "linked_mid tail check: head_bad=$HEAD_BAD tail_bad=$TAIL_BAD" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 2. E6: linked orphan with 1 block past block-aligned i_size ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA5K e6_f
+set_inode_field e6_f mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field e6_f size 4096
+set_inode_field e6_f dtime 0
+set_super_value last_orphan 12
+set_super_value state 2
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+E6_SZ=$($DEBUGFS -R "stat e6_f" $TMPFILE 2>/dev/null | awk '/Size:/{for (i=1;i<=NF;i++) if ($i=="Size:") {print $(i+1); exit}}')
+E6_B4=$($DEBUGFS -R "bmap e6_f 4" $TMPFILE 2>/dev/null | awk '{print $1}')
+echo "e6_f size=$E6_SZ bmap4=$E6_B4" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 3. Indirect-mapped (^extents) linked orphan ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^extents,^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA16K ind_f
+set_inode_field ind_f mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field ind_f size 1500
+set_inode_field ind_f dtime 0
+set_super_value last_orphan 12
+set_super_value state 2
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+IND_SZ=$($DEBUGFS -R "stat ind_f" $TMPFILE 2>/dev/null | awk '/Size:/{for (i=1;i<=NF;i++) if ($i=="Size:") {print $(i+1); exit}}')
+IND_B2=$($DEBUGFS -R "bmap ind_f 2" $TMPFILE 2>/dev/null | awk '{print $1}')
+IND_B12=$($DEBUGFS -R "bmap ind_f 12" $TMPFILE 2>/dev/null | awk '{print $1}')
+echo "ind_f size=$IND_SZ bmap2=$IND_B2 bmap12=$IND_B12" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 4. bigalloc,quota split-cluster (freed == 0) and multi-cluster linked orphans ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -C 4096 -O bigalloc,quota,metadata_csum,^has_journal $TMPFILE 1M > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K split_f
+set_inode_field split_f mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+BG0_GD_FREE=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/^ Group  0:/{in_g0=1} in_g0 && /free clusters,/{print $1; exit}')
+# Perturb group 0 free_blocks_count by 1 (matching bitmaps, Pass 5 fixes count only)
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field split_f size 1024
+set_inode_field split_f dtime 0
+set_bg 0 free_blocks_count $((BG0_GD_FREE - 1))
+set_bg 0 checksum calc
+set_super_value last_orphan 12
+set_super_value state 2
+quit
+EOF
+echo "-- 4a. bigalloc split-cluster (freed == 0) + Pass 5 bg count fix --" >> $OUT.new
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+SP_SZ=$($DEBUGFS -R "stat split_f" $TMPFILE 2>/dev/null | awk '/Size:/{for (i=1;i<=NF;i++) if ($i=="Size:") {print $(i+1); exit}}')
+SP_B1=$($DEBUGFS -R "bmap split_f 1" $TMPFILE 2>/dev/null | awk '{print $1}')
+echo "split_f size=$SP_SZ bmap1=$SP_B1" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "-- 4b. bigalloc multi-cluster linked orphan --" >> $OUT.new
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA12K multi_f
+set_inode_field multi_f mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field multi_f size 1024
+set_inode_field multi_f dtime 0
+set_super_value last_orphan 13
+set_super_value state 2
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+MC_SZ=$($DEBUGFS -R "stat multi_f" $TMPFILE 2>/dev/null | awk '/Size:/{for (i=1;i<=NF;i++) if ($i=="Size:") {print $(i+1); exit}}')
+MC_B4=$($DEBUGFS -R "bmap multi_f 4" $TMPFILE 2>/dev/null | awk '{print $1}')
+echo "multi_f size=$MC_SZ bmap4=$MC_B4" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 5. s_state = 3 (EXT2_VALID_FS | EXT2_ERROR_FS) with tail-only linked orphan ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -O ^has_journal $TMPFILE 256 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K tail_only
+set_inode_field tail_only mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field tail_only size 0
+set_inode_field tail_only dtime 0
+set_super_value last_orphan 12
+set_super_value state 3
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+TO_SZ=$($DEBUGFS -R "stat tail_only" $TMPFILE 2>/dev/null | awk '/Size:/{for (i=1;i<=NF;i++) if ($i=="Size:") {print $(i+1); exit}}')
+TO_B0=$($DEBUGFS -R "bmap tail_only 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+echo "tail_only size=$TO_SZ bmap0=$TO_B0" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 6. Multi-group metadata_csum with UNINIT group count fix before deferred restart ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -g 1024 -O metadata_csum,^has_journal $TMPFILE 4096 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K mg_f
+set_inode_field mg_f mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+BG2_FREE=$($DEBUGFS -R "stats" $TMPFILE 2>/dev/null | awk '/^ Group  2:/{in_g2=1} in_g2 && /free blocks,/{print $1; exit}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field mg_f size 0
+set_inode_field mg_f dtime 0
+set_bg 2 free_blocks_count $((BG2_FREE - 1))
+set_bg 2 checksum calc
+set_super_value last_orphan 12
+set_super_value state 2
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 7. e2fsck -b <backup_sb> with linked deferred truncation restart ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -g 1024 -O metadata_csum,^has_journal $TMPFILE 2048 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K bsb_f
+set_inode_field bsb_f mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+BACKUP_SB=$($DUMPE2FS $TMPFILE 2>/dev/null | awk '/Backup superblock at/{gsub(/,/, "", $4); print $4; exit}')
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field bsb_f size 0
+set_inode_field bsb_f dtime 0
+set_super_value last_orphan 12
+set_super_value state 2
+quit
+EOF
+# Copy updated primary SB onto backup SB so -b <backup_sb> sees EXT2_ERROR_FS + last_orphan
+dd if=$TMPFILE of=$TMPFILE bs=1024 skip=1 seek=$BACKUP_SB count=1 conv=notrunc 2>/dev/null
+$FSCK -p -b $BACKUP_SB -B 1024 -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+BSB_SZ=$($DEBUGFS -R "stat bsb_f" $TMPFILE 2>/dev/null | awk '/Size:/{for (i=1;i<=NF;i++) if ($i=="Size:") {print $(i+1); exit}}')
+BSB_B0=$($DEBUGFS -R "bmap bsb_f 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+echo "bsb_f size=$BSB_SZ bmap0=$BSB_B0" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+echo "=== 8. 128-byte inode (-I 128) with quota and linked deferred truncation ===" >> $OUT.new
+rm -f $TMPFILE
+touch $TMPFILE
+$MKE2FS -Fq -t ext4 -o Linux -b 1024 -I 128 -O quota,^metadata_csum,^has_journal $TMPFILE 512 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write $DATA4K sm_f
+set_inode_field sm_f mode 0100644
+quit
+EOF
+$FSCK -fy $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+set_inode_field sm_f size 0
+set_inode_field sm_f dtime 0
+set_super_value last_orphan 12
+set_super_value state 2
+quit
+EOF
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+SM_SZ=$($DEBUGFS -R "stat sm_f" $TMPFILE 2>/dev/null | awk '/Size:/{for (i=1;i<=NF;i++) if ($i=="Size:") {print $(i+1); exit}}')
+SM_B0=$($DEBUGFS -R "bmap sm_f 0" $TMPFILE 2>/dev/null | awk '{print $1}')
+echo "sm_f size=$SM_SZ bmap0=$SM_B0" >> $OUT.new
+$FSCK -fn -N test_filesys $TMPFILE >> $OUT.new 2>&1
+status=$?
+echo "Exit status is $status" >> $OUT.new
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $DATA4K $DATA5K $DATA10K $DATA12K $DATA16K $TAIL_BLK $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP DATA4K DATA5K DATA10K DATA12K DATA16K TAIL_BLK
+unset MID_SZ MID_B1 MID_B2 TAIL_SZ TAIL_B0 HEAD_BAD TAIL_BAD
+unset E6_SZ E6_B4 IND_SZ IND_B2 IND_B12 BG0_GD_FREE
+unset SP_SZ SP_B1 MC_SZ MC_B4 TO_SZ TO_B0 BG2_FREE BACKUP_SB
+unset BSB_SZ BSB_B0 SM_SZ SM_B0 status
