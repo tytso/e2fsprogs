@@ -1018,6 +1018,866 @@ void do_count_b(int argc, ss_argv_t argv,
 	       (unsigned long long) out);
 }
 
+void do_iter_b(int argc, ss_argv_t argv,
+	       int sci_idx EXT2FS_ATTR((unused)),
+	       void *infop EXT2FS_ATTR((unused)))
+{
+	ext2fs_bitmap_iterate iter = NULL;
+	blk64_t start = 0, end = 0, blk, prev = 0;
+	int err, count = 0;
+	errcode_t retval;
+
+	if (check_fs_open(argv[0]))
+		return;
+	if (argc > 3) {
+		com_err(argv[0], 0, "Usage: iter_b [start [end]]");
+		exit_status++;
+		return;
+	}
+	if (argc >= 2) {
+		start = parse_ulong(argv[1], argv[0], "start", &err);
+		if (err)
+			return;
+	}
+	if (argc == 3) {
+		end = parse_ulong(argv[2], argv[0], "end", &err);
+		if (err)
+			return;
+	}
+
+	retval = ext2fs_begin_iterate_block_bitmap(test_fs->block_map,
+						   start, end, &iter);
+	if (retval) {
+		printf("iter_b(%llu, %llu) returned %s\n",
+		       (unsigned long long) start, (unsigned long long) end,
+		       error_message(retval));
+		return;
+	}
+
+	printf("Blocks:");
+	while (ext2fs_iterate_block_bitmap(iter, &blk)) {
+		if (!ext2fs_test_block_bitmap2(test_fs->block_map, blk)) {
+			com_err(argv[0], 0,
+				"*ERROR* yielded clear block %llu!",
+				(unsigned long long) blk);
+			exit_status++;
+		}
+		if (count > 0 && blk <= prev) {
+			com_err(argv[0], 0,
+				"*ERROR* non-increasing block %llu after %llu!",
+				(unsigned long long) blk,
+				(unsigned long long) prev);
+			exit_status++;
+		}
+		printf(" %llu", (unsigned long long) blk);
+		prev = blk;
+		count++;
+	}
+	if (count == 0)
+		printf(" (none)");
+	printf("\n");
+
+	/* Post-exhaustion call must return 0 and zero *blk */
+	blk = 999999;
+	if (ext2fs_iterate_block_bitmap(iter, &blk) != 0 || blk != 0) {
+		com_err(argv[0], 0,
+			"*ERROR* post-exhaustion iter_b returned blk=%llu",
+			(unsigned long long) blk);
+		exit_status++;
+	}
+	ext2fs_end_iterate_bitmap(iter);
+}
+
+void do_iter_i(int argc, ss_argv_t argv,
+	       int sci_idx EXT2FS_ATTR((unused)),
+	       void *infop EXT2FS_ATTR((unused)))
+{
+	ext2fs_bitmap_iterate iter = NULL;
+	ext2_ino_t start = 0, end = 0, ino, prev = 0;
+	int err, count = 0;
+	errcode_t retval;
+
+	if (check_fs_open(argv[0]))
+		return;
+	if (argc > 3) {
+		com_err(argv[0], 0, "Usage: iter_i [start [end]]");
+		exit_status++;
+		return;
+	}
+	if (argc >= 2) {
+		start = parse_ulong(argv[1], argv[0], "start", &err);
+		if (err)
+			return;
+	}
+	if (argc == 3) {
+		end = parse_ulong(argv[2], argv[0], "end", &err);
+		if (err)
+			return;
+	}
+
+	retval = ext2fs_begin_iterate_inode_bitmap(test_fs->inode_map,
+						   start, end, &iter);
+	if (retval) {
+		printf("iter_i(%u, %u) returned %s\n",
+		       start, end, error_message(retval));
+		return;
+	}
+
+	printf("Inodes:");
+	while (ext2fs_iterate_inode_bitmap(iter, &ino)) {
+		if (!ext2fs_test_inode_bitmap2(test_fs->inode_map, ino)) {
+			com_err(argv[0], 0,
+				"*ERROR* yielded clear inode %u!", ino);
+			exit_status++;
+		}
+		if (count > 0 && ino <= prev) {
+			com_err(argv[0], 0,
+				"*ERROR* non-increasing inode %u after %u!",
+				ino, prev);
+			exit_status++;
+		}
+		printf(" %u", ino);
+		prev = ino;
+		count++;
+	}
+	if (count == 0)
+		printf(" (none)");
+	printf("\n");
+
+	ino = 999999;
+	if (ext2fs_iterate_inode_bitmap(iter, &ino) != 0 || ino != 0) {
+		com_err(argv[0], 0,
+			"*ERROR* post-exhaustion iter_i returned ino=%u", ino);
+		exit_status++;
+	}
+	ext2fs_end_iterate_bitmap(iter);
+}
+
+void do_iter_g(int argc, ss_argv_t argv,
+	       int sci_idx EXT2FS_ATTR((unused)),
+	       void *infop EXT2FS_ATTR((unused)))
+{
+	ext2fs_generic_bitmap bmap;
+	ext2fs_bitmap_iterate iter = NULL;
+	__u64 start = 0, end = 0, val, prev = 0;
+	int err, count = 0;
+	errcode_t retval;
+
+	if (check_fs_open(argv[0]))
+		return;
+	if (argc < 2 || argc > 4) {
+		com_err(argv[0], 0, "Usage: iter_g <block|inode> [start [end]]");
+		exit_status++;
+		return;
+	}
+	if (strcmp(argv[1], "block") == 0)
+		bmap = test_fs->block_map;
+	else if (strcmp(argv[1], "inode") == 0)
+		bmap = test_fs->inode_map;
+	else {
+		com_err(argv[0], 0, "Bad bitmap kind - %s", argv[1]);
+		exit_status++;
+		return;
+	}
+	if (argc >= 3) {
+		start = parse_ulong(argv[2], argv[0], "start", &err);
+		if (err)
+			return;
+	}
+	if (argc == 4) {
+		end = parse_ulong(argv[3], argv[0], "end", &err);
+		if (err)
+			return;
+	}
+
+	retval = ext2fs_begin_iterate_generic_bitmap(bmap, start, end, &iter);
+	if (retval) {
+		printf("iter_g(%s, %llu, %llu) returned %s\n",
+		       argv[1], (unsigned long long) start,
+		       (unsigned long long) end, error_message(retval));
+		return;
+	}
+
+	printf("Generic(%s):", argv[1]);
+	while (ext2fs_iterate_generic_bitmap(iter, &val)) {
+		if (!ext2fs_test_generic_bmap(bmap, val)) {
+			com_err(argv[0], 0,
+				"*ERROR* yielded clear bit %llu!",
+				(unsigned long long) val);
+			exit_status++;
+		}
+		if (count > 0 && val <= prev) {
+			com_err(argv[0], 0,
+				"*ERROR* non-increasing bit %llu after %llu!",
+				(unsigned long long) val,
+				(unsigned long long) prev);
+			exit_status++;
+		}
+		printf(" %llu", (unsigned long long) val);
+		prev = val;
+		count++;
+	}
+	if (count == 0)
+		printf(" (none)");
+	printf("\n");
+
+	val = 999999;
+	if (ext2fs_iterate_generic_bitmap(iter, &val) != 0 || val != 0) {
+		com_err(argv[0], 0,
+			"*ERROR* post-exhaustion iter_g returned val=%llu",
+			(unsigned long long) val);
+		exit_status++;
+	}
+	ext2fs_end_iterate_bitmap(iter);
+}
+
+static int check_iter_seq_blk(const char *label, ext2fs_block_bitmap bmap,
+			      blk64_t start, blk64_t end,
+			      const blk64_t *expected, size_t nexp)
+{
+	ext2fs_bitmap_iterate iter = NULL;
+	blk64_t blk;
+	size_t idx = 0;
+	errcode_t retval;
+
+	retval = ext2fs_begin_iterate_block_bitmap(bmap, start, end, &iter);
+	if (retval) {
+		fprintf(stderr, "FAIL: %s: begin_iterate returned %s\n",
+			label, error_message(retval));
+		return 1;
+	}
+	while (ext2fs_iterate_block_bitmap(iter, &blk)) {
+		if (idx >= nexp || blk != expected[idx]) {
+			fprintf(stderr,
+				"FAIL: %s: idx %zu got %llu expected %llu\n",
+				label, idx, (unsigned long long) blk,
+				idx < nexp ? (unsigned long long) expected[idx] :
+				0ULL);
+			ext2fs_end_iterate_bitmap(iter);
+			return 1;
+		}
+		idx++;
+	}
+	if (idx != nexp) {
+		fprintf(stderr, "FAIL: %s: got %zu items, expected %zu\n",
+			label, idx, nexp);
+		ext2fs_end_iterate_bitmap(iter);
+		return 1;
+	}
+	blk = 12345;
+	if (ext2fs_iterate_block_bitmap(iter, &blk) != 0 || blk != 0) {
+		fprintf(stderr, "FAIL: %s: post-exhaustion not zeroed\n",
+			label);
+		ext2fs_end_iterate_bitmap(iter);
+		return 1;
+	}
+	ext2fs_end_iterate_bitmap(iter);
+	return 0;
+}
+
+static int test_iter_bigalloc(unsigned int type)
+{
+	struct ext2_super_block param;
+	ext2_filsys fs = NULL;
+	ext2fs_block_bitmap submap = NULL;
+	ext2fs_bitmap_iterate iter = NULL;
+	static const blk64_t exp_all[] = { 0, 4, 16, 20, 252 };
+	static const blk64_t exp_subrange[] = { 4, 16, 20 };
+	static const blk64_t exp_head[] = { 0 };
+	static const blk64_t exp_tail[] = { 20, 252 };
+	static const blk64_t exp_sub_all[] = { 1, 5, 16, 19, 255 };
+	static const blk64_t exp_sub_range[] = { 5, 16, 19 };
+	errcode_t retval;
+	int fails = 0;
+
+	memset(&param, 0, sizeof(param));
+	ext2fs_blocks_count_set(&param, 256);
+	param.s_inodes_count = 32;
+	param.s_rev_level = EXT2_DYNAMIC_REV;
+	param.s_log_block_size = 0;
+	param.s_log_cluster_size = 2; /* 4 blocks per cluster */
+	ext2fs_set_feature_bigalloc(&param);
+
+	retval = ext2fs_initialize("bigalloc iter", EXT2_FLAG_64BITS,
+				   &param, test_io_manager, &fs);
+	if (retval) {
+		com_err("iter_bigalloc", retval, "ext2fs_initialize");
+		return 1;
+	}
+	fs->default_bitmap_type = type;
+	ext2fs_free_block_bitmap(fs->block_map);
+	fs->block_map = NULL;
+	retval = ext2fs_allocate_block_bitmap(fs, "cluster iter",
+					      &fs->block_map);
+	if (retval) {
+		com_err("iter_bigalloc", retval, "allocate_block_bitmap");
+		ext2fs_close_free(&fs);
+		return 1;
+	}
+
+	/* Mark clusters 0, 1, 4, 5, 63 using varied in-cluster block offsets */
+	ext2fs_mark_block_bitmap2(fs->block_map, 1);
+	ext2fs_mark_block_bitmap2(fs->block_map, 5);
+	ext2fs_mark_block_bitmap2(fs->block_map, 16);
+	ext2fs_mark_block_bitmap2(fs->block_map, 22);
+	ext2fs_mark_block_bitmap2(fs->block_map, 255);
+
+	fails += check_iter_seq_blk("bigalloc all", fs->block_map, 0, 0,
+				    exp_all, ARRAY_SIZE(exp_all));
+	fails += check_iter_seq_blk("bigalloc [5..21]", fs->block_map, 5, 21,
+				    exp_subrange, ARRAY_SIZE(exp_subrange));
+	fails += check_iter_seq_blk("bigalloc [0..3]", fs->block_map, 0, 3,
+				    exp_head, ARRAY_SIZE(exp_head));
+	fails += check_iter_seq_blk("bigalloc [20..0]", fs->block_map, 20, 0,
+				    exp_tail, ARRAY_SIZE(exp_tail));
+
+	/* Invalid bigalloc ranges */
+	if (ext2fs_begin_iterate_block_bitmap(fs->block_map, 10, 5, &iter) !=
+	    EINVAL) {
+		fprintf(stderr, "FAIL: bigalloc start>end type %u\n", type);
+		fails++;
+	}
+	if (ext2fs_begin_iterate_block_bitmap(fs->block_map, 3, 2, &iter) !=
+	    EINVAL) {
+		fprintf(stderr, "FAIL: bigalloc same-cluster start>end %u\n",
+			type);
+		fails++;
+	}
+	if (ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 256, &iter) !=
+	    EINVAL) {
+		fprintf(stderr, "FAIL: bigalloc end>max type %u\n", type);
+		fails++;
+	}
+
+	/* Subcluster bitmap (cluster_bits == 0) yields individual blocks */
+	retval = ext2fs_allocate_subcluster_bitmap(fs, "subcluster iter",
+						   &submap);
+	if (retval) {
+		com_err("iter_bigalloc", retval, "allocate_subcluster_bitmap");
+		ext2fs_close_free(&fs);
+		return fails + 1;
+	}
+	ext2fs_mark_block_bitmap2(submap, 1);
+	ext2fs_mark_block_bitmap2(submap, 5);
+	ext2fs_mark_block_bitmap2(submap, 16);
+	ext2fs_mark_block_bitmap2(submap, 19);
+	ext2fs_mark_block_bitmap2(submap, 255);
+
+	fails += check_iter_seq_blk("subcluster all", submap, 0, 0,
+				    exp_sub_all, ARRAY_SIZE(exp_sub_all));
+	fails += check_iter_seq_blk("subcluster [5..19]", submap, 5, 19,
+				    exp_sub_range, ARRAY_SIZE(exp_sub_range));
+
+	ext2fs_free_block_bitmap(submap);
+	ext2fs_close_free(&fs);
+	return fails;
+}
+
+static int test_iter_mutations_and_concurrent(unsigned int type, int flags)
+{
+	struct ext2_super_block param;
+	ext2_filsys fs = NULL;
+	ext2fs_bitmap_iterate it1 = NULL, it2 = NULL;
+	blk64_t blk, oend = 0;
+	static const blk64_t exp_split[] = { 13, 14, 15, 16, 17, 18, 19 };
+	static const blk64_t exp_erase[] = { 20, 21, 22 };
+	static const blk64_t exp_prefix[] = { 13, 14, 15 };
+	static const blk64_t exp_merge[] = { 11, 12, 13, 14, 15, 16 };
+	static const blk64_t exp_repop[] = { 20, 25 };
+	static const blk64_t exp_conc1[] = { 2, 3, 4, 10, 12, 15, 30, 50, 51, 52 };
+	static const blk64_t exp_conc2[] = { 2, 3, 4, 10, 11, 12, 15, 30, 50, 51, 52 };
+	size_t i, i1, i2;
+	errcode_t retval;
+	int fails = 0;
+
+	memset(&param, 0, sizeof(param));
+	ext2fs_blocks_count_set(&param, 128);
+	param.s_inodes_count = 32;
+
+	retval = ext2fs_initialize("mut iter", flags, &param,
+				   test_io_manager, &fs);
+	if (retval) {
+		com_err("iter_mut", retval, "ext2fs_initialize");
+		return 1;
+	}
+	fs->default_bitmap_type = type;
+	ext2fs_free_block_bitmap(fs->block_map);
+	fs->block_map = NULL;
+	retval = ext2fs_allocate_block_bitmap(fs, "mut map", &fs->block_map);
+	if (retval) {
+		com_err("iter_mut", retval, "allocate_block_bitmap");
+		ext2fs_close_free(&fs);
+		return 1;
+	}
+
+	/* Case A: split current extent mid-iteration */
+	ext2fs_mark_block_bitmap_range2(fs->block_map, 10, 10);
+	retval = ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 0, &it1);
+	if (retval ||
+	    !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 10 ||
+	    !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 11) {
+		fprintf(stderr, "FAIL: mut split setup type %u\n", type);
+		fails++;
+	}
+	ext2fs_unmark_block_bitmap2(fs->block_map, 12);
+	for (i = 0; i < ARRAY_SIZE(exp_split); i++) {
+		if (!ext2fs_iterate_block_bitmap(it1, &blk) ||
+		    blk != exp_split[i]) {
+			fprintf(stderr, "FAIL: mut split idx %zu type %u\n",
+				i, type);
+			fails++;
+			break;
+		}
+	}
+	if (ext2fs_iterate_block_bitmap(it1, &blk) != 0) {
+		fprintf(stderr, "FAIL: mut split trailing bit type %u\n", type);
+		fails++;
+	}
+	ext2fs_end_iterate_bitmap(it1);
+	it1 = NULL;
+
+	/* Case B: erase and free the exact extent cached by iterator */
+	ext2fs_clear_block_bitmap(fs->block_map);
+	ext2fs_mark_block_bitmap_range2(fs->block_map, 10, 5);
+	ext2fs_mark_block_bitmap_range2(fs->block_map, 20, 3);
+	retval = ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 0, &it1);
+	if (retval ||
+	    !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 10 ||
+	    !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 11) {
+		fprintf(stderr, "FAIL: mut erase setup type %u\n", type);
+		fails++;
+	}
+	ext2fs_unmark_block_bitmap_range2(fs->block_map, 10, 5);
+	for (i = 0; i < ARRAY_SIZE(exp_erase); i++) {
+		if (!ext2fs_iterate_block_bitmap(it1, &blk) ||
+		    blk != exp_erase[i]) {
+			fprintf(stderr, "FAIL: mut erase idx %zu type %u\n",
+				i, type);
+			fails++;
+			break;
+		}
+	}
+	if (ext2fs_iterate_block_bitmap(it1, &blk) != 0)
+		fails++;
+	ext2fs_end_iterate_bitmap(it1);
+	it1 = NULL;
+
+	/* Case C: prefix trim of cached extent (start == ext->start path) */
+	ext2fs_clear_block_bitmap(fs->block_map);
+	ext2fs_mark_block_bitmap_range2(fs->block_map, 10, 6);
+	retval = ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 0, &it1);
+	if (retval || !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 10)
+		fails++;
+	ext2fs_unmark_block_bitmap2(fs->block_map, 10);
+	if (!ext2fs_iterate_block_bitmap(it1, &blk) || blk != 11)
+		fails++;
+	ext2fs_unmark_block_bitmap2(fs->block_map, 11);
+	ext2fs_unmark_block_bitmap2(fs->block_map, 12);
+	for (i = 0; i < ARRAY_SIZE(exp_prefix); i++) {
+		if (!ext2fs_iterate_block_bitmap(it1, &blk) ||
+		    blk != exp_prefix[i]) {
+			fprintf(stderr, "FAIL: mut prefix idx %zu type %u\n",
+				i, type);
+			fails++;
+			break;
+		}
+	}
+	if (ext2fs_iterate_block_bitmap(it1, &blk) != 0)
+		fails++;
+	ext2fs_end_iterate_bitmap(it1);
+	it1 = NULL;
+
+	/* Case D: mark earlier bit (not revisited) + merge future extents */
+	ext2fs_clear_block_bitmap(fs->block_map);
+	ext2fs_mark_block_bitmap_range2(fs->block_map, 10, 3);
+	ext2fs_mark_block_bitmap_range2(fs->block_map, 15, 2);
+	retval = ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 0, &it1);
+	if (retval || !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 10)
+		fails++;
+	ext2fs_mark_block_bitmap2(fs->block_map, 5);
+	ext2fs_mark_block_bitmap_range2(fs->block_map, 13, 2);
+	for (i = 0; i < ARRAY_SIZE(exp_merge); i++) {
+		if (!ext2fs_iterate_block_bitmap(it1, &blk) ||
+		    blk != exp_merge[i]) {
+			fprintf(stderr, "FAIL: mut merge idx %zu type %u\n",
+				i, type);
+			fails++;
+			break;
+		}
+	}
+	if (ext2fs_iterate_block_bitmap(it1, &blk) != 0)
+		fails++;
+	ext2fs_end_iterate_bitmap(it1);
+	it1 = NULL;
+
+	/* Case E: clear entire bitmap mid-iteration, and clear + repopulate */
+	ext2fs_clear_block_bitmap(fs->block_map);
+	ext2fs_mark_block_bitmap_range2(fs->block_map, 10, 6);
+	retval = ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 0, &it1);
+	if (retval || !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 10)
+		fails++;
+	ext2fs_clear_block_bitmap(fs->block_map);
+	if (ext2fs_iterate_block_bitmap(it1, &blk) != 0 || blk != 0) {
+		fprintf(stderr, "FAIL: mut clear type %u\n", type);
+		fails++;
+	}
+	ext2fs_end_iterate_bitmap(it1);
+	it1 = NULL;
+
+	ext2fs_mark_block_bitmap_range2(fs->block_map, 10, 6);
+	retval = ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 0, &it1);
+	if (retval || !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 10)
+		fails++;
+	ext2fs_clear_block_bitmap(fs->block_map);
+	ext2fs_mark_block_bitmap2(fs->block_map, 20);
+	ext2fs_mark_block_bitmap2(fs->block_map, 25);
+	for (i = 0; i < ARRAY_SIZE(exp_repop); i++) {
+		if (!ext2fs_iterate_block_bitmap(it1, &blk) ||
+		    blk != exp_repop[i]) {
+			fprintf(stderr, "FAIL: mut repop idx %zu type %u\n",
+				i, type);
+			fails++;
+			break;
+		}
+	}
+	if (ext2fs_iterate_block_bitmap(it1, &blk) != 0)
+		fails++;
+	ext2fs_end_iterate_bitmap(it1);
+	it1 = NULL;
+
+	/* Case F: fudge_end shrinking end mid-iteration (both (0,0) and bounded) */
+	ext2fs_clear_block_bitmap(fs->block_map);
+	ext2fs_mark_block_bitmap2(fs->block_map, 5);
+	ext2fs_mark_block_bitmap2(fs->block_map, 10);
+	ext2fs_mark_block_bitmap2(fs->block_map, 20);
+	ext2fs_mark_block_bitmap2(fs->block_map, 30);
+	retval = ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 0, &it1);
+	retval |= ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 25, &it2);
+	if (retval ||
+	    !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 5 ||
+	    !ext2fs_iterate_block_bitmap(it2, &blk) || blk != 5)
+		fails++;
+	retval = ext2fs_fudge_block_bitmap_end2(fs->block_map, 15, &oend);
+	if (retval ||
+	    !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 10 ||
+	    ext2fs_iterate_block_bitmap(it1, &blk) != 0 ||
+	    !ext2fs_iterate_block_bitmap(it2, &blk) || blk != 10 ||
+	    ext2fs_iterate_block_bitmap(it2, &blk) != 0) {
+		fprintf(stderr, "FAIL: mut fudge_end type %u\n", type);
+		fails++;
+	}
+	ext2fs_end_iterate_bitmap(it1);
+	ext2fs_end_iterate_bitmap(it2);
+	it1 = it2 = NULL;
+	ext2fs_fudge_block_bitmap_end2(fs->block_map, oend, NULL);
+
+	/* Case G: two simultaneous interleaved iterators with mid-flight mutation */
+	ext2fs_clear_block_bitmap(fs->block_map);
+	ext2fs_mark_block_bitmap_range2(fs->block_map, 2, 3);
+	ext2fs_mark_block_bitmap_range2(fs->block_map, 10, 3);
+	ext2fs_mark_block_bitmap2(fs->block_map, 30);
+	ext2fs_mark_block_bitmap_range2(fs->block_map, 50, 3);
+	retval = ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 0, &it1);
+	retval |= ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 0, &it2);
+	if (retval) {
+		fprintf(stderr, "FAIL: concurrent begin type %u\n", type);
+		fails++;
+	} else {
+		i1 = i2 = 0;
+		/* Advance it2 past 11 (5 items: 2,3,4,10,11) and it1 to 10 (4 items) */
+		for (i = 0; i < 4; i++) {
+			if (!ext2fs_iterate_block_bitmap(it1, &blk) ||
+			    blk != exp_conc1[i1++])
+				fails++;
+			if (!ext2fs_iterate_block_bitmap(it2, &blk) ||
+			    blk != exp_conc2[i2++])
+				fails++;
+		}
+		if (!ext2fs_iterate_block_bitmap(it2, &blk) ||
+		    blk != exp_conc2[i2++])
+			fails++;
+		/* Mutate between it1 (cur=11) and it2 (cur=12) */
+		ext2fs_unmark_block_bitmap2(fs->block_map, 11);
+		ext2fs_mark_block_bitmap2(fs->block_map, 15);
+		while (i1 < ARRAY_SIZE(exp_conc1) || i2 < ARRAY_SIZE(exp_conc2)) {
+			if (i1 < ARRAY_SIZE(exp_conc1)) {
+				if (!ext2fs_iterate_block_bitmap(it1, &blk) ||
+				    blk != exp_conc1[i1++]) {
+					fprintf(stderr,
+						"FAIL: conc it1 idx %zu type %u\n",
+						i1 - 1, type);
+					fails++;
+					break;
+				}
+			}
+			if (i2 < ARRAY_SIZE(exp_conc2)) {
+				if (!ext2fs_iterate_block_bitmap(it2, &blk) ||
+				    blk != exp_conc2[i2++]) {
+					fprintf(stderr,
+						"FAIL: conc it2 idx %zu type %u\n",
+						i2 - 1, type);
+					fails++;
+					break;
+				}
+			}
+		}
+		if (ext2fs_iterate_block_bitmap(it1, &blk) != 0 ||
+		    ext2fs_iterate_block_bitmap(it2, &blk) != 0)
+			fails++;
+	}
+	ext2fs_end_iterate_bitmap(it1);
+	ext2fs_end_iterate_bitmap(it2);
+	it1 = it2 = NULL;
+
+	/* Case H: resize down and resize up mid-iteration */
+	ext2fs_clear_block_bitmap(fs->block_map);
+	ext2fs_mark_block_bitmap2(fs->block_map, 5);
+	ext2fs_mark_block_bitmap2(fs->block_map, 10);
+	ext2fs_mark_block_bitmap2(fs->block_map, 50);
+	ext2fs_mark_block_bitmap2(fs->block_map, 100);
+	retval = ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 0, &it1);
+	if (retval || !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 5)
+		fails++;
+	retval = ext2fs_resize_block_bitmap2(30, 32, fs->block_map);
+	if (retval ||
+	    !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 10 ||
+	    ext2fs_iterate_block_bitmap(it1, &blk) != 0) {
+		fprintf(stderr, "FAIL: mut resize down type %u\n", type);
+		fails++;
+	}
+	ext2fs_end_iterate_bitmap(it1);
+	it1 = NULL;
+
+	ext2fs_clear_block_bitmap(fs->block_map);
+	ext2fs_mark_block_bitmap2(fs->block_map, 5);
+	ext2fs_mark_block_bitmap2(fs->block_map, 20);
+	retval = ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 0, &it1);
+	if (retval || !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 5)
+		fails++;
+	retval = ext2fs_resize_block_bitmap2(160, 160, fs->block_map);
+	ext2fs_mark_block_bitmap2(fs->block_map, 150);
+	if (retval ||
+	    !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 20 ||
+	    !ext2fs_iterate_block_bitmap(it1, &blk) || blk != 150 ||
+	    ext2fs_iterate_block_bitmap(it1, &blk) != 0) {
+		fprintf(stderr, "FAIL: mut resize up type %u\n", type);
+		fails++;
+	}
+	ext2fs_end_iterate_bitmap(it1);
+	it1 = NULL;
+
+	ext2fs_close_free(&fs);
+	return fails;
+}
+
+static int test_iter_errors_and_boundaries(void)
+{
+	struct ext2_super_block param;
+	ext2_filsys fs = NULL, fs32 = NULL;
+	ext2fs_generic_bitmap hi_bmap = NULL;
+	ext2fs_bitmap_iterate iter = NULL;
+	struct ext2fs_struct_generic_bitmap_base bad_bmap;
+	struct ext2fs_struct_bitmap_iterate bad_iter;
+	blk64_t blk;
+	ext2_ino_t ino;
+	__u64 val;
+	errcode_t retval;
+	int fails = 0;
+
+	memset(&param, 0, sizeof(param));
+	ext2fs_blocks_count_set(&param, 128);
+	param.s_inodes_count = 32;
+
+	retval = ext2fs_initialize("err iter", EXT2_FLAG_64BITS, &param,
+				   test_io_manager, &fs);
+	if (retval)
+		return 1;
+	retval = ext2fs_initialize("err iter 32", 0, &param,
+				   test_io_manager, &fs32);
+	if (retval) {
+		ext2fs_close_free(&fs);
+		return 1;
+	}
+
+	/* NULL pointers */
+	if (ext2fs_begin_iterate_generic_bitmap(NULL, 0, 0, &iter) != EINVAL ||
+	    ext2fs_begin_iterate_generic_bitmap(fs->block_map, 0, 0, NULL) != EINVAL ||
+	    ext2fs_begin_iterate_block_bitmap(NULL, 0, 0, &iter) != EINVAL ||
+	    ext2fs_begin_iterate_block_bitmap(fs->block_map, 0, 0, NULL) != EINVAL ||
+	    ext2fs_begin_iterate_inode_bitmap(NULL, 0, 0, &iter) != EINVAL ||
+	    ext2fs_begin_iterate_inode_bitmap(fs->inode_map, 0, 0, NULL) != EINVAL) {
+		fprintf(stderr, "FAIL: NULL begin_iterate checks\n");
+		fails++;
+	}
+
+	/* Mismatched and invalid bitmap magic */
+	memset(&bad_bmap, 0, sizeof(bad_bmap));
+	bad_bmap.magic = 0xdeadbeef;
+	if (ext2fs_begin_iterate_generic_bitmap(&bad_bmap, 0, 0, &iter) !=
+	    EXT2_ET_MAGIC_GENERIC_BITMAP ||
+	    ext2fs_begin_iterate_block_bitmap(fs->inode_map, 0, 0, &iter) !=
+	    EXT2_ET_MAGIC_BLOCK_BITMAP ||
+	    ext2fs_begin_iterate_inode_bitmap(fs->block_map, 0, 0, &iter) !=
+	    EXT2_ET_MAGIC_INODE_BITMAP) {
+		fprintf(stderr, "FAIL: mismatched bitmap magic checks\n");
+		fails++;
+	}
+
+	/* Mismatched iterate_* on generic iterator and NULL out pointer */
+	ext2fs_mark_inode_bitmap2(fs->inode_map, 5);
+	ext2fs_mark_block_bitmap2(fs->block_map, 7);
+	if (ext2fs_begin_iterate_generic_bitmap(fs->inode_map, 0, 0, &iter) != 0)
+		fails++;
+	else {
+		blk = 99;
+		if (ext2fs_iterate_block_bitmap(iter, &blk) != 0 || blk != 0) {
+			fprintf(stderr, "FAIL: block iter on inode bitmap\n");
+			fails++;
+		}
+		if (ext2fs_iterate_generic_bitmap(iter, NULL) != 1 ||
+		    ext2fs_iterate_generic_bitmap(iter, NULL) != 0) {
+			fprintf(stderr, "FAIL: generic iter NULL out\n");
+			fails++;
+		}
+		ext2fs_end_iterate_bitmap(iter);
+		iter = NULL;
+	}
+	if (ext2fs_begin_iterate_generic_bitmap(fs->block_map, 0, 0, &iter) != 0)
+		fails++;
+	else {
+		ino = 99;
+		if (ext2fs_iterate_inode_bitmap(iter, &ino) != 0 || ino != 0) {
+			fprintf(stderr, "FAIL: inode iter on block bitmap\n");
+			fails++;
+		}
+		ext2fs_end_iterate_bitmap(iter);
+		iter = NULL;
+	}
+
+	/* NULL / bad magic iterator handling */
+	val = 77; blk = 77; ino = 77;
+	if (ext2fs_iterate_generic_bitmap(NULL, &val) != 0 || val != 0 ||
+	    ext2fs_iterate_block_bitmap(NULL, &blk) != 0 || blk != 0 ||
+	    ext2fs_iterate_inode_bitmap(NULL, &ino) != 0 || ino != 0) {
+		fprintf(stderr, "FAIL: NULL iter checks\n");
+		fails++;
+	}
+	memset(&bad_iter, 0, sizeof(bad_iter));
+	bad_iter.magic = 0xbadcafe;
+	val = 88;
+	if (ext2fs_iterate_generic_bitmap(&bad_iter, &val) != 0 || val != 0) {
+		fprintf(stderr, "FAIL: bad magic iter check\n");
+		fails++;
+	}
+	ext2fs_end_iterate_bitmap(NULL);
+	ext2fs_end_iterate_bitmap(&bad_iter);
+
+	/* Legacy 32-bit bitmap rejects >32-bit start/end */
+	if (ext2fs_begin_iterate_generic_bitmap(fs32->block_map,
+						1ULL << 33, 0, &iter) != EINVAL ||
+	    ext2fs_begin_iterate_generic_bitmap(fs32->block_map,
+						0, 1ULL << 33, &iter) != EINVAL) {
+		fprintf(stderr, "FAIL: 32-bit overflow range rejection\n");
+		fails++;
+	}
+
+	/* 64-bit max boundary (~0ULL) on rbtree: must not wrap around */
+	retval = ext2fs_alloc_generic_bmap(fs, EXT2_ET_MAGIC_GENERIC_BITMAP64,
+					   EXT2FS_BMAP64_RBTREE,
+					   ~0ULL - 15, ~0ULL, ~0ULL,
+					   "hi64", &hi_bmap);
+	if (retval) {
+		fprintf(stderr, "FAIL: alloc hi64 rbtree: %s\n",
+			error_message(retval));
+		fails++;
+	} else {
+		ext2fs_mark_generic_bmap(hi_bmap, ~0ULL - 15);
+		ext2fs_mark_generic_bmap(hi_bmap, ~0ULL - 1);
+		ext2fs_mark_generic_bmap(hi_bmap, ~0ULL);
+		retval = ext2fs_begin_iterate_generic_bitmap(hi_bmap, 0, 0,
+							     &iter);
+		if (retval ||
+		    !ext2fs_iterate_generic_bitmap(iter, &val) ||
+		    val != (~0ULL - 15) ||
+		    !ext2fs_iterate_generic_bitmap(iter, &val) ||
+		    val != (~0ULL - 1) ||
+		    !ext2fs_iterate_generic_bitmap(iter, &val) ||
+		    val != ~0ULL ||
+		    ext2fs_iterate_generic_bitmap(iter, &val) != 0 ||
+		    val != 0) {
+			fprintf(stderr, "FAIL: ~0ULL boundary iteration\n");
+			fails++;
+		}
+		ext2fs_end_iterate_bitmap(iter);
+		ext2fs_free_generic_bmap(hi_bmap);
+	}
+
+	ext2fs_close_free(&fs32);
+	ext2fs_close_free(&fs);
+	return fails;
+}
+
+static int test_iter_zero_start(unsigned int type)
+{
+	struct ext2_super_block param;
+	ext2_filsys fs = NULL;
+	static const blk64_t exp_all[] = { 0, 1, 10, 63 };
+	static const blk64_t exp_head[] = { 0, 1, 10 };
+	static const blk64_t exp_tail[] = { 1, 10, 63 };
+	errcode_t retval;
+	int fails = 0;
+
+	memset(&param, 0, sizeof(param));
+	ext2fs_blocks_count_set(&param, 64);
+	param.s_inodes_count = 32;
+	param.s_log_block_size = 2; /* 4K blocks -> s_first_data_block == 0 */
+
+	retval = ext2fs_initialize("zero start iter", EXT2_FLAG_64BITS,
+				   &param, test_io_manager, &fs);
+	if (retval)
+		return 1;
+	fs->default_bitmap_type = type;
+	ext2fs_free_block_bitmap(fs->block_map);
+	fs->block_map = NULL;
+	retval = ext2fs_allocate_block_bitmap(fs, "zero start", &fs->block_map);
+	if (retval) {
+		ext2fs_close_free(&fs);
+		return 1;
+	}
+	ext2fs_mark_block_bitmap2(fs->block_map, 0);
+	ext2fs_mark_block_bitmap2(fs->block_map, 1);
+	ext2fs_mark_block_bitmap2(fs->block_map, 10);
+	ext2fs_mark_block_bitmap2(fs->block_map, 63);
+
+	fails += check_iter_seq_blk("start=0 all", fs->block_map, 0, 0,
+				    exp_all, ARRAY_SIZE(exp_all));
+	fails += check_iter_seq_blk("start=0 [0..10]", fs->block_map, 0, 10,
+				    exp_head, ARRAY_SIZE(exp_head));
+	fails += check_iter_seq_blk("start=0 [1..0]", fs->block_map, 1, 0,
+				    exp_tail, ARRAY_SIZE(exp_tail));
+
+	ext2fs_close_free(&fs);
+	return fails;
+}
+
+static int run_iterator_tests(void)
+{
+	int fails = 0;
+
+	fails += test_iter_bigalloc(EXT2FS_BMAP64_BITARRAY);
+	fails += test_iter_bigalloc(EXT2FS_BMAP64_RBTREE);
+	fails += test_iter_zero_start(EXT2FS_BMAP64_BITARRAY);
+	fails += test_iter_zero_start(EXT2FS_BMAP64_RBTREE);
+	fails += test_iter_mutations_and_concurrent(EXT2FS_BMAP64_BITARRAY,
+						    EXT2_FLAG_64BITS);
+	fails += test_iter_mutations_and_concurrent(EXT2FS_BMAP64_RBTREE,
+						    EXT2_FLAG_64BITS);
+	fails += test_iter_mutations_and_concurrent(EXT2FS_BMAP64_BITARRAY, 0);
+	fails += test_iter_errors_and_boundaries();
+	printf("tst_bitmaps iterator tests: %s\n", fails ? "FAILED" : "OK");
+	return fails ? 1 : 0;
+}
+
 static int run_subcluster_tests(void)
 {
 	static const unsigned int types[] = {
@@ -1128,6 +1988,7 @@ static int run_subcluster_tests(void)
 		ext2fs_close_free(&fs);
 	}
 	printf("tst_bitmaps subcluster tests: %s\n", fails ? "FAILED" : "OK");
+	fails += run_iterator_tests();
 	return fails ? 1 : 0;
 }
 

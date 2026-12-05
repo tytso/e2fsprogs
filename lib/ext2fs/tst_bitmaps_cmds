@@ -197,5 +197,54 @@ set_range_b 32 0xa5 128
 set_range_b 16 0xa5 200
 set_range_b 0 0xa5 16
 dump_bb
+# Bitmap iterator tests (empty, boundary, sparse/contiguous, range, errors)
+setup -b 128 -i 32
+iter_b
+iter_i
+iter_g block
+iter_g inode
+setb 1
+setb 12 4
+setb 63 2
+setb 127
+iter_b
+iter_g block
+iter_b 12 64
+iter_b 12 12
+iter_b 10 10
+iter_b 14 0
+iter_b 0 15
+iter_b 20 10
+iter_b 1 200
+iter_b 200 0
+clearb 13
+clearb 127
+iter_b
+iter_b 13 13
+iter_b 12 15
+seti 1
+seti 5
+seti 6
+seti 7
+seti 32
+iter_i
+iter_g inode
+iter_i 5 7
+iter_i 6 0
+iter_i 0 6
+iter_i 10 5
+iter_i 1 40
+cleari 6
+iter_i
+# Non-zero s_first_data_block iterator tests
+setup -b 144 -i 32 -d 16
+setb 16
+setb 20 3
+setb 143
+iter_b
+iter_b 0 21
+iter_b 21 0
+iter_b 8 32
+iter_b 0 8
 quit
 

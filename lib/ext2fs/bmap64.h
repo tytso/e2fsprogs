@@ -100,6 +100,11 @@ struct ext2_bitmap_ops {
 	 * May be NULL, in which case a generic function is used. */
 	errcode_t (*find_first_set)(ext2fs_generic_bitmap_64 bitmap,
 				    __u64 start, __u64 end, __u64 *out);
+	/* Optional backend-accelerated set-bit iterator step.
+	 * May be NULL, in which case find_first_set / test_bmap is used. */
+	errcode_t (*iter_next)(ext2fs_generic_bitmap_64 bitmap,
+			       ext2fs_bitmap_iterate iter,
+			       __u64 end, __u64 *out);
 };
 
 extern struct ext2_bitmap_ops ext2fs_blkmap64_bitarray;

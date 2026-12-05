@@ -413,5 +413,97 @@ Set/get block bitmap range (0 bits at 16, 0xa5): OK
 tst_bitmaps: dump_bb
 block bitmap: 5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
 bits set: 64
+tst_bitmaps: setup -b 128 -i 32
+tst_bitmaps: iter_b
+Blocks: (none)
+tst_bitmaps: iter_i
+Inodes: (none)
+tst_bitmaps: iter_g block
+Generic(block): (none)
+tst_bitmaps: iter_g inode
+Generic(inode): (none)
+tst_bitmaps: setb 1
+Setting block 1, was clear before
+tst_bitmaps: setb 12 4
+Marking blocks 12 to 15
+tst_bitmaps: setb 63 2
+Marking blocks 63 to 64
+tst_bitmaps: setb 127
+Setting block 127, was clear before
+tst_bitmaps: iter_b
+Blocks: 1 12 13 14 15 63 64 127
+tst_bitmaps: iter_g block
+Generic(block): 1 12 13 14 15 63 64 127
+tst_bitmaps: iter_b 12 64
+Blocks: 12 13 14 15 63 64
+tst_bitmaps: iter_b 12 12
+Blocks: 12
+tst_bitmaps: iter_b 10 10
+Blocks: (none)
+tst_bitmaps: iter_b 14 0
+Blocks: 14 15 63 64 127
+tst_bitmaps: iter_b 0 15
+Blocks: 1 12 13 14 15
+tst_bitmaps: iter_b 20 10
+iter_b(20, 10) returned Invalid argument
+tst_bitmaps: iter_b 1 200
+iter_b(1, 200) returned Invalid argument
+tst_bitmaps: iter_b 200 0
+iter_b(200, 0) returned Invalid argument
+tst_bitmaps: clearb 13
+Clearing block 13, was set before
+tst_bitmaps: clearb 127
+Clearing block 127, was set before
+tst_bitmaps: iter_b
+Blocks: 1 12 14 15 63 64
+tst_bitmaps: iter_b 13 13
+Blocks: (none)
+tst_bitmaps: iter_b 12 15
+Blocks: 12 14 15
+tst_bitmaps: seti 1
+Setting inode 1, was clear before
+tst_bitmaps: seti 5
+Setting inode 5, was clear before
+tst_bitmaps: seti 6
+Setting inode 6, was clear before
+tst_bitmaps: seti 7
+Setting inode 7, was clear before
+tst_bitmaps: seti 32
+Setting inode 32, was clear before
+tst_bitmaps: iter_i
+Inodes: 1 5 6 7 32
+tst_bitmaps: iter_g inode
+Generic(inode): 1 5 6 7 32
+tst_bitmaps: iter_i 5 7
+Inodes: 5 6 7
+tst_bitmaps: iter_i 6 0
+Inodes: 6 7 32
+tst_bitmaps: iter_i 0 6
+Inodes: 1 5 6
+tst_bitmaps: iter_i 10 5
+iter_i(10, 5) returned Invalid argument
+tst_bitmaps: iter_i 1 40
+iter_i(1, 40) returned Invalid argument
+tst_bitmaps: cleari 6
+Clearing inode 6, was set before
+tst_bitmaps: iter_i
+Inodes: 1 5 7 32
+tst_bitmaps: setup -b 144 -i 32 -d 16
+tst_bitmaps: setb 16
+Setting block 16, was clear before
+tst_bitmaps: setb 20 3
+Marking blocks 20 to 22
+tst_bitmaps: setb 143
+Setting block 143, was clear before
+tst_bitmaps: iter_b
+Blocks: 16 20 21 22 143
+tst_bitmaps: iter_b 0 21
+Blocks: 16 20 21
+tst_bitmaps: iter_b 21 0
+Blocks: 21 22 143
+tst_bitmaps: iter_b 8 32
+iter_b(8, 32) returned Invalid argument
+tst_bitmaps: iter_b 0 8
+iter_b(0, 8) returned Invalid argument
 tst_bitmaps: quit
 tst_bitmaps: 

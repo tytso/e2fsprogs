@@ -72,4 +72,13 @@ request do_set_range_b, "Set and verify block bitmap range",
 request do_count_b, "Count used blocks in range",
 	count_b;
 
+request do_iter_b, "Iterate over block bitmap",
+	iterate_block_bitmap, iter_b;
+
+request do_iter_i, "Iterate over inode bitmap",
+	iterate_inode_bitmap, iter_i;
+
+request do_iter_g, "Iterate over generic bitmap",
+	iterate_generic_bitmap, iter_g;
+
 end;

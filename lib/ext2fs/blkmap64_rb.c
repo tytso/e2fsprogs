@@ -45,6 +45,7 @@ struct ext2fs_rb_private {
 	struct bmap_rb_extent *wcursor;
 	struct bmap_rb_extent *rcursor;
 	struct bmap_rb_extent *rcursor_next;
+	__u64 gen;
 #ifdef ENABLE_BMAP_STATS_OPS
 	__u64 mark_hit;
 	__u64 test_hit;
@@ -197,6 +198,7 @@ static errcode_t rb_alloc_private_data (ext2fs_generic_bitmap_64 bitmap)
 	bp->rcursor = NULL;
 	bp->rcursor_next = NULL;
 	bp->wcursor = NULL;
+	bp->gen = 0;
 
 #ifdef ENABLE_BMAP_STATS_OPS
 	bp->test_hit = 0;
@@ -321,7 +323,9 @@ static errcode_t rb_resize_bmap(ext2fs_generic_bitmap_64 bmap,
 
 	bp = (struct ext2fs_rb_private *) bmap->private;
 	bp->rcursor = NULL;
+	bp->rcursor_next = NULL;
 	bp->wcursor = NULL;
+	bp->gen++;
 
 	rb_truncate(((new_end < bmap->end) ? new_end : bmap->end) - bmap->start,
 		    &bp->root);
@@ -499,6 +503,7 @@ skip_insert:
 
 	new_ext->start = start;
 	new_ext->count = count;
+	bp->gen++;
 
 	return retval;
 }
@@ -536,6 +541,7 @@ static int rb_remove_extent(__u64 start, __u64 count,
 			ext->count = start - ext->start;
 
 			rb_insert_extent(new_start, new_count, bp);
+			bp->gen++;
 			return 1;
 		}
 
@@ -554,6 +560,7 @@ static int rb_remove_extent(__u64 start, __u64 count,
 		if (start == ext->start) {
 			ext->start += count;
 			ext->count -= count;
+			bp->gen++;
 			return 1;
 		}
 	}
@@ -584,6 +591,8 @@ static int rb_remove_extent(__u64 start, __u64 count,
 		}
 	}
 
+	if (retval)
+		bp->gen++;
 	return retval;
 }
 
@@ -842,6 +851,7 @@ static void rb_clear_bmap(ext2fs_generic_bitmap_64 bitmap)
 	bp->rcursor = NULL;
 	bp->rcursor_next = NULL;
 	bp->wcursor = NULL;
+	bp->gen++;
 	check_tree(&bp->root, __func__);
 }
 
@@ -926,6 +936,89 @@ static errcode_t rb_find_first_set(ext2fs_generic_bitmap_64 bitmap,
 		*out = ext->start + bitmap->start;
 		return 0;
 	}
+	return ENOENT;
+}
+
+static errcode_t rb_iter_next(ext2fs_generic_bitmap_64 bitmap,
+			      ext2fs_bitmap_iterate iter,
+			      __u64 end, __u64 *out)
+{
+	struct ext2fs_rb_private *bp;
+	struct rb_node *parent = NULL, **n;
+	struct rb_node *node;
+	struct bmap_rb_extent *ext;
+	__u64 start, rel_end;
+
+	bp = (struct ext2fs_rb_private *) bitmap->private;
+	if (iter->cur < bitmap->start || iter->cur > end) {
+		iter->priv = NULL;
+		return EINVAL;
+	}
+	start = iter->cur - bitmap->start;
+	rel_end = end - bitmap->start;
+
+	if (ext2fs_rb_empty_root(&bp->root)) {
+		iter->priv = NULL;
+		return ENOENT;
+	}
+
+	if (iter->priv && iter->gen == bp->gen) {
+		node = (struct rb_node *) iter->priv;
+		ext = node_to_extent(node);
+		if (start >= ext->start && start < ext->start + ext->count) {
+			*out = start + bitmap->start;
+			return 0;
+		}
+		if (start == ext->start + ext->count) {
+			node = ext2fs_rb_next(node);
+			if (!node) {
+				iter->priv = NULL;
+				return ENOENT;
+			}
+			ext = node_to_extent(node);
+			if (ext->start <= rel_end) {
+				iter->priv = node;
+				*out = ext->start + bitmap->start;
+				return 0;
+			}
+			iter->priv = NULL;
+			return ENOENT;
+		}
+	}
+
+	n = &bp->root.rb_node;
+	while (*n) {
+		parent = *n;
+		ext = node_to_extent(parent);
+		if (start < ext->start) {
+			n = &(*n)->rb_left;
+		} else if (start >= (ext->start + ext->count)) {
+			n = &(*n)->rb_right;
+		} else {
+			iter->priv = parent;
+			iter->gen = bp->gen;
+			*out = start + bitmap->start;
+			return 0;
+		}
+	}
+
+	node = parent;
+	ext = node_to_extent(node);
+	if (ext->start < start) {
+		node = ext2fs_rb_next(node);
+		if (node == NULL) {
+			iter->priv = NULL;
+			return ENOENT;
+		}
+		ext = node_to_extent(node);
+	}
+	if (ext->start <= rel_end) {
+		iter->priv = node;
+		iter->gen = bp->gen;
+		*out = ext->start + bitmap->start;
+		return 0;
+	}
+	iter->priv = NULL;
 	return ENOENT;
 }
 
@@ -1016,4 +1109,5 @@ struct ext2_bitmap_ops ext2fs_blkmap64_rbtree = {
 	.print_stats = rb_print_stats,
 	.find_first_zero = rb_find_first_zero,
 	.find_first_set = rb_find_first_set,
+	.iter_next = rb_iter_next,
 };

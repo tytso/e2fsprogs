@@ -1002,3 +1002,264 @@ errcode_t ext2fs_count_used_clusters(ext2_filsys fs, blk64_t start,
 		*out = EXT2FS_NUM_B2C(fs, tot_set);
 	return retval;
 }
+
+errcode_t ext2fs_begin_iterate_generic_bitmap(ext2fs_generic_bitmap bitmap,
+					      __u64 start, __u64 end,
+					      ext2fs_bitmap_iterate *ret)
+{
+	ext2fs_bitmap_iterate	iter;
+	__u64			bstart, bend, cstart, cend = 0;
+	int			has_end = 0;
+	int			done = 0;
+	errcode_t		retval;
+
+	if (!bitmap || !ret)
+		return EINVAL;
+
+	if (EXT2FS_IS_32_BITMAP(bitmap)) {
+		if ((start & ~0xffffffffULL) || (end & ~0xffffffffULL))
+			return EINVAL;
+		bstart = ext2fs_get_generic_bitmap_start(bitmap);
+		bend = ext2fs_get_generic_bitmap_end(bitmap);
+		if (start == 0 && end == 0) {
+			cstart = bstart;
+			done = (bstart > bend);
+		} else {
+			cstart = start ? start : bstart;
+			if (end) {
+				cend = end;
+				has_end = 1;
+			} else {
+				cend = bend;
+			}
+			if (cstart < bstart || cend > bend || cstart > cend)
+				return EINVAL;
+		}
+	} else if (EXT2FS_IS_64_BITMAP(bitmap)) {
+		ext2fs_generic_bitmap_64 bmap64 =
+			(ext2fs_generic_bitmap_64) bitmap;
+
+		bstart = bmap64->start;
+		bend = bmap64->end;
+		if (start == 0 && end == 0) {
+			cstart = bstart;
+			done = (bstart > bend);
+		} else {
+			cstart = start ? (start >> bmap64->cluster_bits) :
+					 bstart;
+			if (end) {
+				cend = end >> bmap64->cluster_bits;
+				has_end = 1;
+			} else {
+				cend = bend;
+			}
+			if (cstart < bstart || cend > bend || cstart > cend ||
+			    (start && end && start > end))
+				return EINVAL;
+		}
+	} else
+		return EXT2_ET_MAGIC_GENERIC_BITMAP;
+
+	retval = ext2fs_get_memzero(sizeof(struct ext2fs_struct_bitmap_iterate),
+				    &iter);
+	if (retval)
+		return retval;
+
+	iter->magic = EXT2_ET_MAGIC_BITMAP_ITERATE;
+	iter->bitmap = bitmap;
+	iter->cur = cstart;
+	iter->end = has_end ? cend : 0;
+	iter->has_end = has_end;
+	iter->done = done;
+	*ret = iter;
+	return 0;
+}
+
+errcode_t ext2fs_begin_iterate_block_bitmap(ext2fs_block_bitmap bitmap,
+					    blk64_t start, blk64_t end,
+					    ext2fs_bitmap_iterate *ret)
+{
+	if (!bitmap || !ret)
+		return EINVAL;
+	if ((bitmap->magic != EXT2_ET_MAGIC_BLOCK_BITMAP) &&
+	    (bitmap->magic != EXT2_ET_MAGIC_BLOCK_BITMAP64))
+		return EXT2_ET_MAGIC_BLOCK_BITMAP;
+	return ext2fs_begin_iterate_generic_bitmap(
+			(ext2fs_generic_bitmap) bitmap,
+			(__force __u64) start, (__force __u64) end, ret);
+}
+
+errcode_t ext2fs_begin_iterate_inode_bitmap(ext2fs_inode_bitmap bitmap,
+					    ext2_ino_t start, ext2_ino_t end,
+					    ext2fs_bitmap_iterate *ret)
+{
+	if (!bitmap || !ret)
+		return EINVAL;
+	if ((bitmap->magic != EXT2_ET_MAGIC_INODE_BITMAP) &&
+	    (bitmap->magic != EXT2_ET_MAGIC_INODE_BITMAP64))
+		return EXT2_ET_MAGIC_INODE_BITMAP;
+	return ext2fs_begin_iterate_generic_bitmap(
+			(ext2fs_generic_bitmap) bitmap,
+			(__force __u64) start, (__force __u64) end, ret);
+}
+
+int ext2fs_iterate_generic_bitmap(ext2fs_bitmap_iterate iter, __u64 *out)
+{
+	ext2fs_generic_bitmap bmap;
+
+	if (!iter || iter->magic != EXT2_ET_MAGIC_BITMAP_ITERATE ||
+	    !iter->bitmap || iter->done) {
+		if (out)
+			*out = 0;
+		return 0;
+	}
+
+	bmap = iter->bitmap;
+
+	if (EXT2FS_IS_32_BITMAP(bmap)) {
+		__u32 start, end, found32;
+		errcode_t retval;
+
+		start = ext2fs_get_generic_bitmap_start(bmap);
+		end = ext2fs_get_generic_bitmap_end(bmap);
+		if (iter->has_end && iter->end < end)
+			end = (__u32) iter->end;
+		if (iter->cur < start)
+			iter->cur = start;
+		if (iter->cur > end) {
+			iter->done = 1;
+			if (out)
+				*out = 0;
+			return 0;
+		}
+		retval = ext2fs_find_first_set_generic_bitmap(bmap,
+							      (__u32) iter->cur,
+							      end, &found32);
+		if (retval) {
+			iter->done = 1;
+			if (out)
+				*out = 0;
+			return 0;
+		}
+		if (found32 == end)
+			iter->done = 1;
+		else
+			iter->cur = (__u64) found32 + 1;
+		if (out)
+			*out = found32;
+		return 1;
+	}
+
+	if (EXT2FS_IS_64_BITMAP(bmap)) {
+		ext2fs_generic_bitmap_64 bmap64 =
+			(ext2fs_generic_bitmap_64) bmap;
+		__u64 end, found;
+		errcode_t retval;
+
+		end = bmap64->end;
+		if (iter->has_end && iter->end < end)
+			end = iter->end;
+		if (iter->cur < bmap64->start)
+			iter->cur = bmap64->start;
+		if (iter->cur > end) {
+			iter->done = 1;
+			if (out)
+				*out = 0;
+			return 0;
+		}
+		if (bmap64->bitmap_ops->iter_next) {
+			retval = bmap64->bitmap_ops->iter_next(bmap64, iter,
+							       end, &found);
+		} else if (bmap64->bitmap_ops->find_first_set) {
+			retval = bmap64->bitmap_ops->find_first_set(bmap64,
+								    iter->cur,
+								    end,
+								    &found);
+		} else {
+			retval = ENOENT;
+			for (found = iter->cur; ; found++) {
+				if (bmap64->bitmap_ops->test_bmap(bmap64,
+								  found)) {
+					retval = 0;
+					break;
+				}
+				if (found == end)
+					break;
+			}
+		}
+		if (retval) {
+			iter->done = 1;
+			if (out)
+				*out = 0;
+			return 0;
+		}
+		if (found == end)
+			iter->done = 1;
+		else
+			iter->cur = found + 1;
+		if (out)
+			*out = found << bmap64->cluster_bits;
+		return 1;
+	}
+
+	if (out)
+		*out = 0;
+	return 0;
+}
+
+int ext2fs_iterate_block_bitmap(ext2fs_bitmap_iterate iter, blk64_t *blk)
+{
+	__u64 val = 0;
+
+	if (!iter || iter->magic != EXT2_ET_MAGIC_BITMAP_ITERATE ||
+	    !iter->bitmap ||
+	    ((iter->bitmap->magic != EXT2_ET_MAGIC_BLOCK_BITMAP) &&
+	     (iter->bitmap->magic != EXT2_ET_MAGIC_BLOCK_BITMAP64))) {
+		if (blk)
+			*blk = 0;
+		return 0;
+	}
+	if (!ext2fs_iterate_generic_bitmap(iter, &val)) {
+		if (blk)
+			*blk = 0;
+		return 0;
+	}
+	if (blk)
+		*blk = (__force blk64_t) val;
+	return 1;
+}
+
+int ext2fs_iterate_inode_bitmap(ext2fs_bitmap_iterate iter, ext2_ino_t *ino)
+{
+	__u64 val = 0;
+
+	if (!iter || iter->magic != EXT2_ET_MAGIC_BITMAP_ITERATE ||
+	    !iter->bitmap ||
+	    ((iter->bitmap->magic != EXT2_ET_MAGIC_INODE_BITMAP) &&
+	     (iter->bitmap->magic != EXT2_ET_MAGIC_INODE_BITMAP64))) {
+		if (ino)
+			*ino = 0;
+		return 0;
+	}
+	if (!ext2fs_iterate_generic_bitmap(iter, &val) ||
+	    (val & ~0xffffffffULL)) {
+		if (val & ~0xffffffffULL)
+			iter->done = 1;
+		if (ino)
+			*ino = 0;
+		return 0;
+	}
+	if (ino)
+		*ino = (__force ext2_ino_t) val;
+	return 1;
+}
+
+void ext2fs_end_iterate_bitmap(ext2fs_bitmap_iterate iter)
+{
+	if (!iter || iter->magic != EXT2_ET_MAGIC_BITMAP_ITERATE)
+		return;
+	iter->magic = 0;
+	iter->bitmap = NULL;
+	iter->priv = NULL;
+	ext2fs_free_mem(&iter);
+}

@@ -131,6 +131,7 @@ struct ext2fs_struct_generic_bitmap_base {
 typedef struct ext2fs_struct_generic_bitmap_base *ext2fs_generic_bitmap;
 typedef struct ext2fs_struct_generic_bitmap_base *ext2fs_inode_bitmap;
 typedef struct ext2fs_struct_generic_bitmap_base *ext2fs_block_bitmap;
+typedef struct ext2fs_struct_bitmap_iterate *ext2fs_bitmap_iterate;
 
 #define EXT2_FIRST_INODE(s)	EXT2_FIRST_INO(s)
 
@@ -1599,6 +1600,25 @@ errcode_t ext2fs_count_used_clusters(ext2_filsys fs, blk64_t start,
 				     blk64_t end, blk64_t *out);
 errcode_t ext2fs_count_used_blocks(ext2_filsys fs, blk64_t start,
 				   blk64_t end, blk64_t *out);
+extern errcode_t ext2fs_begin_iterate_generic_bitmap(
+				ext2fs_generic_bitmap bitmap,
+				__u64 start, __u64 end,
+				ext2fs_bitmap_iterate *ret);
+extern errcode_t ext2fs_begin_iterate_block_bitmap(
+				ext2fs_block_bitmap bitmap,
+				blk64_t start, blk64_t end,
+				ext2fs_bitmap_iterate *ret);
+extern errcode_t ext2fs_begin_iterate_inode_bitmap(
+				ext2fs_inode_bitmap bitmap,
+				ext2_ino_t start, ext2_ino_t end,
+				ext2fs_bitmap_iterate *ret);
+extern int ext2fs_iterate_generic_bitmap(ext2fs_bitmap_iterate iter,
+					 __u64 *out);
+extern int ext2fs_iterate_block_bitmap(ext2fs_bitmap_iterate iter,
+				       blk64_t *blk);
+extern int ext2fs_iterate_inode_bitmap(ext2fs_bitmap_iterate iter,
+				       ext2_ino_t *ino);
+extern void ext2fs_end_iterate_bitmap(ext2fs_bitmap_iterate iter);
 extern unsigned int ext2fs_list_backups(ext2_filsys fs, unsigned int *three,
 				unsigned int *five, unsigned int *seven);
 

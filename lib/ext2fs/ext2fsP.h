@@ -172,6 +172,17 @@ extern void ext2fs_numeric_progress_close(ext2_filsys fs,
  * 64-bit bitmap support
  */
 
+struct ext2fs_struct_bitmap_iterate {
+	errcode_t		magic;
+	ext2fs_generic_bitmap	bitmap;
+	__u64			cur;
+	__u64			end;
+	int			has_end;
+	int			done;
+	void			*priv;
+	__u64			gen;
+};
+
 extern errcode_t ext2fs_alloc_generic_bmap(ext2_filsys fs, errcode_t magic,
 					   int type, __u64 start, __u64 end,
 					   __u64 real_end,
