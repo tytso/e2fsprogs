@@ -223,12 +223,13 @@ static const char *quota_type2prefix(enum quota_type qtype)
 
 void list_super2(struct ext2_super_block * sb, FILE *f)
 {
-	int inode_blocks_per_group;
+	unsigned long long inode_blocks_per_group;
 	char *str;
 	time_t	tm;
 	enum quota_type qtype;
 
-	inode_blocks_per_group = (((sb->s_inodes_per_group *
+	inode_blocks_per_group = ((((unsigned long long)
+				    sb->s_inodes_per_group *
 				    EXT2_INODE_SIZE(sb)) +
 				   EXT2_BLOCK_SIZE(sb) - 1) /
 				  EXT2_BLOCK_SIZE(sb));
@@ -300,7 +301,7 @@ void list_super2(struct ext2_super_block * sb, FILE *f)
 		fprintf(f, "Fragments per group:      %u\n",
 			sb->s_clusters_per_group);
 	fprintf(f, "Inodes per group:         %u\n", sb->s_inodes_per_group);
-	fprintf(f, "Inode blocks per group:   %u\n", inode_blocks_per_group);
+	fprintf(f, "Inode blocks per group:   %llu\n", inode_blocks_per_group);
 	if (sb->s_raid_stride)
 		fprintf(f, "RAID stride:              %u\n",
 			sb->s_raid_stride);
