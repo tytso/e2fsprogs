@@ -1431,6 +1431,32 @@ static void test_posix_acl_conversion(void)
 				  &out_buf, &out_len);
 	check_err("get_acl_disk_bad_tag", retval, EINVAL);
 
+	/* 4) Disk ACL whose trailing ACL_USER entry has no room for e_id */
+	flags = XATTR_HANDLE_FLAG_RAW;
+	ext2fs_xattrs_flags(h, &flags, NULL);
+	((ext4_acl_entry_short *) (bad_disk_tag + sizeof(ext4_acl_header)))->e_tag =
+		ext2fs_cpu_to_le16(ACL_USER);
+	retval = ext2fs_xattr_set(h, "system.posix_acl_access",
+				  bad_disk_tag, sizeof(bad_disk_tag));
+	check_err("set_raw_truncated_user_acl", retval, 0);
+	flags = 0;
+	ext2fs_xattrs_flags(h, &flags, NULL);
+	retval = ext2fs_xattr_get(h, "system.posix_acl_access",
+				  &out_buf, &out_len);
+	check_err("get_acl_disk_truncated_user", retval, EINVAL);
+
+	/* 5) Disk ACL ending in a partial entry */
+	flags = XATTR_HANDLE_FLAG_RAW;
+	ext2fs_xattrs_flags(h, &flags, NULL);
+	retval = ext2fs_xattr_set(h, "system.posix_acl_access", bad_disk_tag,
+				  sizeof(ext4_acl_header) + 2);
+	check_err("set_raw_partial_entry_acl", retval, 0);
+	flags = 0;
+	ext2fs_xattrs_flags(h, &flags, NULL);
+	retval = ext2fs_xattr_get(h, "system.posix_acl_access",
+				  &out_buf, &out_len);
+	check_err("get_acl_disk_partial_entry", retval, EINVAL);
+
 	retval = ext2fs_xattrs_close(&h);
 	check_err("close_acl_final", retval, 0);
 	teardown_fs(&fs);

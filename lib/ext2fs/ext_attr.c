@@ -663,6 +663,9 @@ static errcode_t convert_disk_buffer_to_posix_acl(const void *value, size_t size
 	while (size > 0) {
 		const ext4_acl_entry *disk_entry = (const ext4_acl_entry *) cp;
 
+		if (size < sizeof(ext4_acl_entry_short))
+			goto errout;
+
 		entry->e_tag = disk_entry->e_tag;
 		entry->e_perm = disk_entry->e_perm;
 
@@ -677,19 +680,23 @@ static errcode_t convert_disk_buffer_to_posix_acl(const void *value, size_t size
 				break;
 			case ACL_USER:
 			case ACL_GROUP:
+				if (size < sizeof(ext4_acl_entry))
+					goto errout;
 				entry->e_id = disk_entry->e_id;
 				cp += sizeof(ext4_acl_entry);
 				size -= sizeof(ext4_acl_entry);
 				break;
 			default:
-				ext2fs_free_mem(&out);
-				return EINVAL;
+				goto errout;
 		}
 		entry++;
 	}
 	*out_buf = out;
 	*size_out = ((char *) entry - out);
 	return 0;
+errout:
+	ext2fs_free_mem(&out);
+	return EINVAL;
 }
 
 static errcode_t
