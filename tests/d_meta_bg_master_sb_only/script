@@ -1,0 +1,81 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+BLK2=${TMPFILE}.2
+BLK258=${TMPFILE}.258
+BLK7937=${TMPFILE}.7937
+CUR=${TMPFILE}.cur
+
+rm -f $OUT.new
+
+$MKE2FS -q -F -o Linux -b 1024 -g 256 -O meta_bg,^resize_inode \
+	$TMPFILE 8192 > /dev/null 2>&1
+
+dd if=$TMPFILE of=$BLK2 bs=1024 skip=2 count=1 > /dev/null 2>&1
+dd if=$TMPFILE of=$BLK258 bs=1024 skip=258 count=1 > /dev/null 2>&1
+dd if=$TMPFILE of=$BLK7937 bs=1024 skip=7937 count=1 > /dev/null 2>&1
+
+echo "=== default close (MASTER_SB_ONLY) ===" >> $OUT.new
+$DEBUGFS -w -R "set_bg 5 free_blocks_count 7" $TMPFILE > /dev/null 2>&1
+echo "Exit status is $?" >> $OUT.new
+
+dd if=$TMPFILE of=$CUR bs=1024 skip=2 count=1 > /dev/null 2>&1
+if cmp -s $BLK2 $CUR; then
+	echo "primary MG0 copy (2) unchanged" >> $OUT.new
+else
+	echo "primary MG0 copy (2) updated" >> $OUT.new
+fi
+dd if=$TMPFILE of=$CUR bs=1024 skip=258 count=1 > /dev/null 2>&1
+if cmp -s $BLK258 $CUR; then
+	echo "backup MG0 copy (258) unchanged" >> $OUT.new
+else
+	echo "backup MG0 copy (258) MODIFIED" >> $OUT.new
+fi
+dd if=$TMPFILE of=$CUR bs=1024 skip=7937 count=1 > /dev/null 2>&1
+if cmp -s $BLK7937 $CUR; then
+	echo "backup MG0 copy (7937) unchanged" >> $OUT.new
+else
+	echo "backup MG0 copy (7937) MODIFIED" >> $OUT.new
+fi
+
+echo "=== close -a (sync all backups) ===" >> $OUT.new
+$DEBUGFS -w $TMPFILE > /dev/null 2>&1 << EOF
+set_bg 5 free_blocks_count 8
+close -a
+quit
+EOF
+echo "Exit status is $?" >> $OUT.new
+
+dd if=$TMPFILE of=$BLK2 bs=1024 skip=2 count=1 > /dev/null 2>&1
+dd if=$TMPFILE of=$BLK258 bs=1024 skip=258 count=1 > /dev/null 2>&1
+dd if=$TMPFILE of=$BLK7937 bs=1024 skip=7937 count=1 > /dev/null 2>&1
+if cmp -s $BLK2 $BLK258; then
+	echo "backup MG0 copy (258) matches primary" >> $OUT.new
+else
+	echo "backup MG0 copy (258) DIFFERS from primary" >> $OUT.new
+fi
+if cmp -s $BLK2 $BLK7937; then
+	echo "backup MG0 copy (7937) matches primary" >> $OUT.new
+else
+	echo "backup MG0 copy (7937) DIFFERS from primary" >> $OUT.new
+fi
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $OUT.new $BLK2 $BLK258 $BLK7937 $CUR
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP BLK2 BLK258 BLK7937 CUR status

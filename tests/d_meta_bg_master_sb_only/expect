@@ -1,0 +1,9 @@
+=== default close (MASTER_SB_ONLY) ===
+Exit status is 0
+primary MG0 copy (2) updated
+backup MG0 copy (258) unchanged
+backup MG0 copy (7937) unchanged
+=== close -a (sync all backups) ===
+Exit status is 0
+backup MG0 copy (258) matches primary
+backup MG0 copy (7937) matches primary

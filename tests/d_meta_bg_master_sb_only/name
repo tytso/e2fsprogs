@@ -1,0 +1,1 @@
+ext2fs_flush2 honors EXT2_FLAG_MASTER_SB_ONLY for meta_bg backups

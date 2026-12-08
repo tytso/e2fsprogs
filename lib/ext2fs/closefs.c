@@ -403,12 +403,20 @@ errcode_t ext2fs_flush2(ext2_filsys fs, int flags)
 				goto errout;
 		}
 		if (new_desc_blk) {
-			int meta_bg = i / EXT2_DESC_PER_BLOCK(fs->super);
+			unsigned int meta_bg_size =
+				EXT2_DESC_PER_BLOCK(fs->super);
 
-			retval = io_channel_write_blk64(fs->io, new_desc_blk,
-				1, group_ptr + (meta_bg*fs->blocksize));
-			if (retval)
-				goto errout;
+			if (!(fs->flags & EXT2_FLAG_MASTER_SB_ONLY) ||
+			    (i % meta_bg_size) == 0) {
+				unsigned int meta_bg = i / meta_bg_size;
+
+				retval = io_channel_write_blk64(fs->io,
+					new_desc_blk, 1,
+					group_ptr +
+					((size_t) meta_bg * fs->blocksize));
+				if (retval)
+					goto errout;
+			}
 		}
 	}
 
