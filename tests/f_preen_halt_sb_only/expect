@@ -1,0 +1,59 @@
+=== (a) ext2 preen halt preserves GDT and backups ===
+test_filesys: Group descriptor 0 marked uninitialized without feature set.
+FIXED.
+test_filesys: Note: if several inode or block bitmap blocks or part
+of the inode table require relocation, you may wish to try
+running e2fsck with the '-b 8193' option first.  The problem
+may lie only with the primary block group descriptors, and
+the backup block group descriptors may be OK.
+
+test_filesys: Block bitmap for group 2 is not in group.  (block 3)
+
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+primary GDT unchanged
+backup sb+GDT unchanged
+Filesystem state:         clean with errors
+=== (b) meta_bg preen halt preserves MG1 backup copies ===
+test_filesys: Note: if several inode or block bitmap blocks or part
+of the inode table require relocation, you may wish to try
+running e2fsck with the '-b 8193' option first.  The problem
+may lie only with the primary block group descriptors, and
+the backup block group descriptors may be OK.
+
+test_filesys: Block bitmap for group 32 is not in group.  (block 4294967295)
+
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+MG1 backup copy 1 unchanged
+MG1 backup copy 2 unchanged
+=== (c) ext3 bad journal + preen halt preserves backup sb ===
+test_filesys: Superblock has an invalid journal (inode 8).
+CLEARED.
+*** journal has been deleted ***
+
+test_filesys: Note: if several inode or block bitmap blocks or part
+of the inode table require relocation, you may wish to try
+running e2fsck with the '-b 8193' option first.  The problem
+may lie only with the primary block group descriptors, and
+the backup block group descriptors may be OK.
+
+test_filesys: Block bitmap for group 2 is not in group.  (block 3)
+
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+backup sb unchanged
+=== (d) preen halt with -b backup sb preserves primary sb ===
+test_filesys: Block bitmap for group 2 is not in group.  (block 3)
+
+
+test_filesys: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)
+Exit status is 4
+primary sb unchanged

@@ -1500,6 +1500,7 @@ int main (int argc, char *argv[])
 
 	flags = EXT2_FLAG_SKIP_MMP | EXT2_FLAG_THREADS;
 restart:
+	ctx->flags &= ~E2F_FLAG_GDT_CHECKED;
 #ifdef CONFIG_TESTIO_DEBUG
 	if (getenv("TEST_IO_FLAGS") || getenv("TEST_IO_BLOCK")) {
 		io_ptr = test_io_manager;

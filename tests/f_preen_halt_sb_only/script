@@ -1,0 +1,116 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+BLK_A=${TMPFILE}.a
+BLK_B=${TMPFILE}.b
+BLK_C=${TMPFILE}.c
+
+rm -f $OUT.new
+
+# (a) Small ext2: in-memory preen fix (PR_0_GDT_UNINIT) + preen halt on bad GDT
+echo "=== (a) ext2 preen halt preserves GDT and backups ===" >> $OUT.new
+$MKE2FS -q -F -o Linux -b 1024 -g 256 -O ^resize_inode $TMPFILE 768 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE > /dev/null 2>&1 << EOF
+set_bg 0 flags 1
+set_bg 2 block_bitmap 3
+quit
+EOF
+dd if=$TMPFILE of=$BLK_A bs=1024 skip=2 count=1 > /dev/null 2>&1
+dd if=$TMPFILE of=$BLK_B bs=1024 skip=257 count=2 > /dev/null 2>&1
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+echo "Exit status is $?" >> $OUT.new
+dd if=$TMPFILE of=$BLK_C bs=1024 skip=2 count=1 > /dev/null 2>&1
+if cmp -s $BLK_A $BLK_C; then
+	echo "primary GDT unchanged" >> $OUT.new
+else
+	echo "primary GDT MODIFIED" >> $OUT.new
+fi
+dd if=$TMPFILE of=$BLK_C bs=1024 skip=257 count=2 > /dev/null 2>&1
+if cmp -s $BLK_B $BLK_C; then
+	echo "backup sb+GDT unchanged" >> $OUT.new
+else
+	echo "backup sb+GDT MODIFIED" >> $OUT.new
+fi
+$DEBUGFS -R "stats" $TMPFILE 2>/dev/null | grep "^Filesystem state:" >> $OUT.new
+
+# (b) Mixed meta_bg: garbage in primary MG1 copy must not reach backup copies
+echo "=== (b) meta_bg preen halt preserves MG1 backup copies ===" >> $OUT.new
+rm -f $TMPFILE
+MKE2FS_FIRST_META_BG=1 $MKE2FS -q -F -o Linux -b 1024 -g 256 -N 512 -j \
+	-O meta_bg,^resize_inode -E lazy_itable_init=0 $TMPFILE 24576 > /dev/null 2>&1
+dd if=$TMPFILE of=$BLK_A bs=1024 skip=8449 count=1 > /dev/null 2>&1
+dd if=$TMPFILE of=$BLK_B bs=1024 skip=16129 count=1 > /dev/null 2>&1
+dd if=/dev/zero bs=1024 count=1 2>/dev/null | tr '\0' '\377' | \
+	dd of=$TMPFILE bs=1024 seek=8193 count=1 conv=notrunc > /dev/null 2>&1
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+echo "Exit status is $?" >> $OUT.new
+dd if=$TMPFILE of=$BLK_C bs=1024 skip=8449 count=1 > /dev/null 2>&1
+if cmp -s $BLK_A $BLK_C; then
+	echo "MG1 backup copy 1 unchanged" >> $OUT.new
+else
+	echo "MG1 backup copy 1 MODIFIED" >> $OUT.new
+fi
+dd if=$TMPFILE of=$BLK_C bs=1024 skip=16129 count=1 > /dev/null 2>&1
+if cmp -s $BLK_B $BLK_C; then
+	echo "MG1 backup copy 2 unchanged" >> $OUT.new
+else
+	echo "MG1 backup copy 2 MODIFIED" >> $OUT.new
+fi
+
+# (c) ext3 with bad journal inode (clears MASTER_SB_ONLY) + preen halt on bad GDT
+echo "=== (c) ext3 bad journal + preen halt preserves backup sb ===" >> $OUT.new
+rm -f $TMPFILE
+$MKE2FS -q -F -o Linux -b 1024 -g 256 -j -O ^resize_inode $TMPFILE 2048 > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE > /dev/null 2>&1 << EOF
+sif <8> size 100
+ssv jnl_backup_type 0
+set_bg 2 block_bitmap 3
+quit
+EOF
+dd if=$TMPFILE of=$BLK_A bs=1024 skip=257 count=1 > /dev/null 2>&1
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+echo "Exit status is $?" >> $OUT.new
+dd if=$TMPFILE of=$BLK_C bs=1024 skip=257 count=1 > /dev/null 2>&1
+if cmp -s $BLK_A $BLK_C; then
+	echo "backup sb unchanged" >> $OUT.new
+else
+	echo "backup sb MODIFIED" >> $OUT.new
+fi
+
+# (d) preen halt with explicit -b backup sb must not overwrite primary sb
+echo "=== (d) preen halt with -b backup sb preserves primary sb ===" >> $OUT.new
+rm -f $TMPFILE
+$MKE2FS -q -F -o Linux -b 1024 -g 256 -O ^resize_inode $TMPFILE 768 > /dev/null 2>&1
+dd if=$TMPFILE of=$BLK_A bs=1024 skip=1 count=1 > /dev/null 2>&1
+dd if=$TMPFILE of=$BLK_B bs=1024 skip=1 count=2 > /dev/null 2>&1
+$DEBUGFS -w -R "set_bg 2 block_bitmap 3" $TMPFILE > /dev/null 2>&1
+dd if=$TMPFILE of=$TMPFILE bs=1024 skip=2 seek=258 count=1 conv=notrunc > /dev/null 2>&1
+dd if=$BLK_B of=$TMPFILE bs=1024 seek=1 count=2 conv=notrunc > /dev/null 2>&1
+$FSCK -p -b 257 -B 1024 -N test_filesys $TMPFILE >> $OUT.new 2>&1
+echo "Exit status is $?" >> $OUT.new
+dd if=$TMPFILE of=$BLK_C bs=1024 skip=1 count=1 > /dev/null 2>&1
+if cmp -s $BLK_A $BLK_C; then
+	echo "primary sb unchanged" >> $OUT.new
+else
+	echo "primary sb MODIFIED" >> $OUT.new
+fi
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $OUT.new $BLK_A $BLK_B $BLK_C
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP BLK_A BLK_B BLK_C status

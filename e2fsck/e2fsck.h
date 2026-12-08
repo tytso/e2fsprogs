@@ -213,8 +213,9 @@ struct resource_track {
 #define E2F_FLAG_ORPHANS_COLLECTED 0x10000 /* Deferred orphans recorded */
 #define E2F_FLAG_ORPHANS_PROCESSED 0x20000 /* Deferred orphans released */
 #define E2F_FLAG_DEFERRED_RESTART  0x40000 /* Post-Pass-5 deferred restart */
+#define E2F_FLAG_GDT_CHECKED	   0x80000 /* Group descriptors checked */
 
-/* E2F_FLAG_DEFERRED_RESTART is intentionally excluded so Run 2 clears it */
+/* E2F_FLAG_DEFERRED_RESTART and E2F_FLAG_GDT_CHECKED are excluded */
 #define E2F_RESET_FLAGS (E2F_FLAG_TIME_INSANE | E2F_FLAG_PROBLEMS_FIXED | \
 			 E2F_FLAG_ORPHANS_COLLECTED | \
 			 E2F_FLAG_ORPHANS_PROCESSED)

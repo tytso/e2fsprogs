@@ -1930,9 +1930,13 @@ void check_super_block(e2fsck_t ctx)
 	 * If we have invalid bitmaps, set the error state of the
 	 * filesystem.
 	 */
-	if (ctx->invalid_bitmaps && !(ctx->options & E2F_OPT_READONLY)) {
-		sb->s_state &= ~EXT2_VALID_FS;
-		ext2fs_mark_super_dirty(fs);
+	if (ctx->invalid_bitmaps) {
+		if (!(ctx->options & E2F_OPT_READONLY)) {
+			sb->s_state &= ~EXT2_VALID_FS;
+			ext2fs_mark_super_dirty(fs);
+		}
+	} else {
+		ctx->flags |= E2F_FLAG_GDT_CHECKED;
 	}
 
 	clear_problem_context(&pctx);

@@ -361,9 +361,25 @@ void preenhalt(e2fsck_t ctx)
 	       ctx->device_name);
 	ctx->flags |= E2F_FLAG_EXITING;
 	if (fs != NULL) {
-		fs->super->s_state |= EXT2_ERROR_FS;
-		ext2fs_mark_super_dirty(fs);
-		ext2fs_close_free(&fs);
+		if (fs->super != NULL && (fs->flags & EXT2_FLAG_RW)) {
+			if (!(ctx->flags & E2F_FLAG_GDT_CHECKED)) {
+				if (ctx->superblock != 0) {
+					ext2fs_mmp_stop(fs);
+					ext2fs_free(ctx->fs);
+					ctx->fs = NULL;
+					exit(FSCK_UNCORRECTED);
+				}
+				fs->flags |= EXT2_FLAG_SUPER_ONLY |
+					EXT2_FLAG_MASTER_SB_ONLY;
+				fs->write_bitmaps = NULL;
+			}
+			fs->super->s_state |= EXT2_ERROR_FS;
+			ext2fs_mark_super_dirty(fs);
+			ext2fs_close_free(&ctx->fs);
+		} else {
+			ext2fs_free(ctx->fs);
+			ctx->fs = NULL;
+		}
 	}
 	exit(FSCK_UNCORRECTED);
 }
