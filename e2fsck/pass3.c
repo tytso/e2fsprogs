@@ -513,12 +513,12 @@ skip_new_block:
 	    fix_problem(ctx, PR_3_LPF_NO_SPACE, &pctx)) {
 		fix_problem(ctx, PR_3_NO_SPACE_TO_RECOVER, &pctx);
 		ctx->lost_and_found = EXT2_ROOT_INO;
-		return 0;
+		goto free_block;
 	}
 	if (retval) {
 		pctx.errcode = retval;
 		fix_problem(ctx, PR_3_ERR_LPF_NEW_INODE, &pctx);
-		return 0;
+		goto free_block;
 	}
 	ext2fs_mark_inode_bitmap2(ctx->inode_used_map, ino);
 	ext2fs_mark_inode_bitmap2(ctx->inode_dir_map, ino);
@@ -544,7 +544,7 @@ skip_new_block:
 	if (pctx.errcode) {
 		pctx.str = "ext2fs_write_inode";
 		fix_problem(ctx, PR_3_CREATE_LPF_ERROR, &pctx);
-		return 0;
+		goto free_inode;
 	}
 
 	/*
@@ -556,7 +556,7 @@ skip_new_block:
 	if (retval) {
 		pctx.errcode = retval;
 		fix_problem(ctx, PR_3_ERR_LPF_NEW_DIR_BLOCK, &pctx);
-		return 0;
+		goto clear_inode;
 	}
 
 	retval = ext2fs_write_dir_block4(fs, blk, block, 0, ino);
@@ -564,7 +564,7 @@ skip_new_block:
 	if (retval) {
 		pctx.errcode = retval;
 		fix_problem(ctx, PR_3_ERR_LPF_WRITE_BLOCK, &pctx);
-		return 0;
+		goto clear_inode;
 	}
 
 	/*
@@ -575,7 +575,7 @@ skip_new_block:
 	if (pctx.errcode) {
 		pctx.str = "ext2fs_link";
 		fix_problem(ctx, PR_3_CREATE_LPF_ERROR, &pctx);
-		return 0;
+		goto clear_inode;
 	}
 
 	/*
@@ -592,6 +592,22 @@ skip_new_block:
 	printf("/lost+found created; inode #%lu\n", ino);
 #endif
 	return ino;
+
+	/*
+	 * Give back the inode and block allocated above, so that a
+	 * failed attempt does not leave them marked in use.
+	 */
+clear_inode:
+	e2fsck_clear_inode(ctx, ino, EXT2_INODE(&inode), 0,
+			   "e2fsck_get_lost_and_found");
+free_inode:
+	ext2fs_unmark_inode_bitmap2(ctx->inode_used_map, ino);
+	ext2fs_unmark_inode_bitmap2(ctx->inode_dir_map, ino);
+	ext2fs_inode_alloc_stats2(fs, ino, -1, 1);
+free_block:
+	ext2fs_unmark_block_bitmap2(ctx->block_found_map, blk);
+	ext2fs_block_alloc_stats2(fs, blk, -1);
+	return 0;
 }
 
 /*
