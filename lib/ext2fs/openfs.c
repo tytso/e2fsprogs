@@ -359,10 +359,18 @@ retry:
 		retval = EXT2_ET_CORRUPT_SUPERBLOCK;
 		goto cleanup;
 	}
-	fs->inode_blocks_per_group = ((EXT2_INODES_PER_GROUP(fs->super) *
-				       EXT2_INODE_SIZE(fs->super) +
-				       EXT2_BLOCK_SIZE(fs->super) - 1) /
-				      EXT2_BLOCK_SIZE(fs->super));
+	/*
+	 * The inode size is a power of two no larger than the block
+	 * size, so rounding the inode table up to a whole number of
+	 * blocks is the same as dividing s_inodes_per_group by the
+	 * number of inodes per block.  Computing it that way keeps a
+	 * corrupt s_inodes_per_group from overflowing the 32-bit
+	 * multiply, which would hide an impossibly large inode table
+	 * from the EXT2_MAX_INODES_PER_GROUP() check below.
+	 */
+	fs->inode_blocks_per_group =
+		ext2fs_div_ceil(EXT2_INODES_PER_GROUP(fs->super),
+				EXT2_INODES_PER_BLOCK(fs->super));
 	if (block_size) {
 		if (block_size != fs->blocksize) {
 			retval = EXT2_ET_UNEXPECTED_BLOCK_SIZE;

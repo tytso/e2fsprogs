@@ -483,6 +483,76 @@ static void test_open_flush_close(void)
 	unlink(path);
 }
 
+/*
+ * An inode table which cannot fit in a block group has to be rejected by
+ * ext2fs_open2(), and the size of a sane one must not change.
+ */
+static void test_open_inode_table_size(void)
+{
+	struct ext2_super_block	param;
+	ext2_filsys		fs = NULL;
+	char			path[64];
+	int			fd;
+	unsigned int		ipb;
+	__u32			orig_count, orig_ipg, bad;
+
+	fd = make_temp_file(path, (off_t) 2048 * 1024);
+
+	memset(&param, 0, sizeof(param));
+	ext2fs_blocks_count_set(&param, 2048);
+	param.s_inodes_count = 64;
+	param.s_rev_level = EXT2_DYNAMIC_REV;
+	param.s_inode_size = 256;
+	memset(param.s_uuid, 0x37, sizeof(param.s_uuid));
+
+	CHECK_RC(ext2fs_initialize(path, EXT2_FLAG_RW | EXT2_FLAG_64BITS,
+				   &param, unix_io_manager, &fs),
+		 0, "init single-group 1k fs");
+	CHECK_RC(ext2fs_allocate_tables(fs), 0, "alloc_tables");
+	CHECK(fs->group_desc_count == 1, "fs has a single block group");
+	ipb = fs->blocksize / EXT2_INODE_SIZE(fs->super);
+	CHECK(fs->inode_blocks_per_group ==
+	      (fs->super->s_inodes_per_group + ipb - 1) / ipb,
+	      "inode table rounded up to a whole number of blocks");
+	CHECK_RC(ext2fs_flush(fs), 0, "flush fs");
+	CHECK_RC(ext2fs_close_free(&fs), 0, "close_free");
+
+	/*
+	 * 16777216 inodes per group times a 256 byte inode is exactly
+	 * 1 << 32, so sizing the inode table with a 32-bit multiply
+	 * rounds it down to zero blocks and lets the superblock past
+	 * the EXT2_MAX_INODES_PER_GROUP() check in ext2fs_open2().
+	 * ext2fs_get_next_inode_full() then hands out s_inodes_per_group
+	 * inodes from a zero-block inode table, driving scan->bytes_left
+	 * negative and memcpy()ing it as a size_t.
+	 */
+	CHECK(pread(fd, &orig_count, 4, 1024 + 0) == 4,
+	      "pread s_inodes_count");
+	CHECK(pread(fd, &orig_ipg, 4, 1024 + 40) == 4,
+	      "pread s_inodes_per_group");
+	bad = ext2fs_cpu_to_le32(16777216);
+	CHECK(pwrite(fd, &bad, 4, 1024 + 0) == 4,
+	      "set s_inodes_count");
+	CHECK(pwrite(fd, &bad, 4, 1024 + 40) == 4,
+	      "set s_inodes_per_group");
+	CHECK_RC(ext2fs_open2(path, NULL, EXT2_FLAG_64BITS, 0, 0,
+			      unix_io_manager, &fs),
+		 EXT2_ET_CORRUPT_SUPERBLOCK,
+		 "open rejects an oversized inode table");
+
+	CHECK(pwrite(fd, &orig_count, 4, 1024 + 0) == 4,
+	      "restore s_inodes_count");
+	CHECK(pwrite(fd, &orig_ipg, 4, 1024 + 40) == 4,
+	      "restore s_inodes_per_group");
+	CHECK_RC(ext2fs_open2(path, NULL, EXT2_FLAG_64BITS, 0, 0,
+			      unix_io_manager, &fs),
+		 0, "open accepts the restored superblock");
+	CHECK_RC(ext2fs_close_free(&fs), 0, "close restored fs");
+
+	close(fd);
+	unlink(path);
+}
+
 static void test_check_desc(void)
 {
 	struct ext2_super_block	param;
@@ -1149,6 +1219,7 @@ int main(int argc EXT2FS_ATTR((unused)), char **argv EXT2FS_ATTR((unused)))
 
 	test_initialize_and_backups();
 	test_open_flush_close();
+	test_open_inode_table_size();
 	test_check_desc();
 	test_rw_bitmaps_and_stats();
 	test_calculate_summary_stats();
