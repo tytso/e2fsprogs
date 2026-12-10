@@ -593,8 +593,31 @@ blk64_t get_backup_sb(e2fsck_t ctx, ext2_filsys fs, const char *name,
 		blocksize_known = 1;
 	}
 
-	if (!name || !manager)
+	if (!name || !manager) {
+		if (fs && fs->super) {
+			dgrp_t grp = 0, three = 1, five = 5, seven = 7;
+
+			ret_sb = 0;
+			if (fs->group_desc_count <= 1)
+				goto cleanup;
+			if (ext2fs_has_feature_sparse_super2(fs->super)) {
+				if (fs->super->s_backup_bgs[0] > 0 &&
+				    fs->super->s_backup_bgs[0] <
+				    fs->group_desc_count)
+					grp = fs->super->s_backup_bgs[0];
+				else if (fs->super->s_backup_bgs[1] > 0 &&
+					 fs->super->s_backup_bgs[1] <
+					 fs->group_desc_count)
+					grp = fs->super->s_backup_bgs[1];
+			} else {
+				grp = ext2fs_list_backups(fs, &three, &five,
+							  &seven);
+			}
+			if (grp > 0 && grp < fs->group_desc_count)
+				ret_sb = ext2fs_group_first_block2(fs, grp);
+		}
 		goto cleanup;
+	}
 
 	if (manager->open(name, 0, &io) != 0)
 		goto cleanup;

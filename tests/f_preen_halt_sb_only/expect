@@ -3,7 +3,7 @@ test_filesys: Group descriptor 0 marked uninitialized without feature set.
 FIXED.
 test_filesys: Note: if several inode or block bitmap blocks or part
 of the inode table require relocation, you may wish to try
-running e2fsck with the '-b 8193' option first.  The problem
+running e2fsck with the '-b 257' option first.  The problem
 may lie only with the primary block group descriptors, and
 the backup block group descriptors may be OK.
 
@@ -19,7 +19,7 @@ Filesystem state:         clean with errors
 === (b) meta_bg preen halt preserves MG1 backup copies ===
 test_filesys: Note: if several inode or block bitmap blocks or part
 of the inode table require relocation, you may wish to try
-running e2fsck with the '-b 8193' option first.  The problem
+running e2fsck with the '-b 257' option first.  The problem
 may lie only with the primary block group descriptors, and
 the backup block group descriptors may be OK.
 
@@ -38,7 +38,7 @@ CLEARED.
 
 test_filesys: Note: if several inode or block bitmap blocks or part
 of the inode table require relocation, you may wish to try
-running e2fsck with the '-b 8193' option first.  The problem
+running e2fsck with the '-b 257' option first.  The problem
 may lie only with the primary block group descriptors, and
 the backup block group descriptors may be OK.
 

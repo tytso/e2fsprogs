@@ -1881,7 +1881,7 @@ print_unsupp_features:
 	if (ctx->blocks_per_page == 0)
 		ctx->blocks_per_page = 1;
 
-	if (ctx->superblock)
+	if (ctx->superblock || !get_backup_sb(NULL, fs, NULL, NULL))
 		set_latch_flags(PR_LATCH_RELOC, PRL_LATCHED, 0);
 	ext2fs_mark_valid(fs);
 	check_super_block(ctx);

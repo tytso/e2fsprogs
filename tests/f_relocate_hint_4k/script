@@ -1,0 +1,58 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+
+rm -f $OUT.new
+
+# (a) 4 KiB-block filesystem (-g 1024): first backup is at block 1024
+echo "=== (a) 4 KiB-block filesystem suggests -b 1024 ===" >> $OUT.new
+$MKE2FS -q -F -o Linux -b 4096 -g 1024 -O ^resize_inode $TMPFILE 2048 > /dev/null 2>&1
+$DEBUGFS -w -R "set_bg 0 block_bitmap 2000" $TMPFILE > /dev/null 2>&1
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+echo "Exit status is $?" >> $OUT.new
+
+# (b) 1 KiB bigalloc (s_first_data_block=0, bpg=4096): first backup is 4096
+echo "=== (b) 1 KiB bigalloc suggests -b 4096 ===" >> $OUT.new
+rm -f $TMPFILE
+$MKE2FS -q -F -o Linux -b 1024 -C 4096 -g 1024 -O bigalloc,extents,^resize_inode \
+	$TMPFILE 8192 > /dev/null 2>&1
+$DEBUGFS -w -R "set_bg 0 block_bitmap 5000" $TMPFILE > /dev/null 2>&1
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+echo "Exit status is $?" >> $OUT.new
+
+# (c) 6-group sparse_super2 with num_backup_sb=0: hint suppressed
+echo "=== (c) sparse_super2 with no backups suppresses hint ===" >> $OUT.new
+rm -f $TMPFILE
+$MKE2FS -q -F -o Linux -b 1024 -g 256 -O sparse_super2,^resize_inode \
+	-E num_backup_sb=0 $TMPFILE 1536 > /dev/null 2>&1
+$DEBUGFS -w -R "set_bg 0 block_bitmap 500" $TMPFILE > /dev/null 2>&1
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+echo "Exit status is $?" >> $OUT.new
+
+# (d) single-group 4 KiB filesystem: hint suppressed
+echo "=== (d) single-group 4 KiB filesystem suppresses hint ===" >> $OUT.new
+rm -f $TMPFILE
+$MKE2FS -q -F -o Linux -b 4096 -g 1024 -O ^resize_inode $TMPFILE 512 > /dev/null 2>&1
+$DEBUGFS -w -R "set_bg 0 block_bitmap 2000" $TMPFILE > /dev/null 2>&1
+$FSCK -p -N test_filesys $TMPFILE >> $OUT.new 2>&1
+echo "Exit status is $?" >> $OUT.new
+
+sed -f $cmd_dir/filter.sed $OUT.new > $OUT
+rm -f $TMPFILE $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP status
