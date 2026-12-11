@@ -821,6 +821,61 @@ static void test_inode_write_icache(void)
 	printf("  test_inode_write_icache: ok\n");
 }
 
+/*
+ * Suite 7: an inode number small enough to pass the s_inodes_count check
+ *          can still land in a block group the filesystem does not have,
+ *          which is what a superblock loaded with EXT2_FLAG_IGNORE_SB_ERRORS
+ *          looks like.  Nothing may index fs->group_desc with such a group.
+ */
+static void test_inode_group_bounds(void)
+{
+	char			path[64];
+	int			fd;
+	ext2_filsys		fs;
+	struct ext2_inode	inode;
+	ext2_ino_t		bad_ino;
+	__u32			free_inodes;
+
+	fs = create_test_fs(path, &fd, 2048, 64, 128, 0);
+
+	CHECK(ext2fs_group_desc(fs, fs->group_desc,
+				fs->group_desc_count - 1) != NULL,
+	      "group_desc returns the last block group");
+	CHECK(ext2fs_group_desc(fs, fs->group_desc,
+				fs->group_desc_count) == NULL,
+	      "group_desc rejects the group past the last one");
+
+	/*
+	 * s_inodes_count now describes one more block group than the
+	 * filesystem has, so bad_ino is the first inode of a group
+	 * whose descriptor does not exist.
+	 */
+	bad_ino = fs->super->s_inodes_count + 1;
+	fs->super->s_inodes_count += fs->super->s_inodes_per_group;
+	ext2fs_flush_icache(fs);
+
+	memset(&inode, 0, sizeof(inode));
+	CHECK_RC(ext2fs_read_inode(fs, bad_ino, &inode), EXT2_ET_BAD_INODE_NUM,
+		 "read_inode rejects an inode in a missing block group");
+	CHECK_RC(ext2fs_write_inode(fs, bad_ino, &inode), EXT2_ET_BAD_INODE_NUM,
+		 "write_inode rejects an inode in a missing block group");
+
+	/*
+	 * ext2fs_inode_alloc_stats2() has no return value; it logs the
+	 * rejected inode number and must leave the counters alone.
+	 */
+	free_inodes = fs->super->s_free_inodes_count;
+	ext2fs_inode_alloc_stats2(fs, bad_ino, -1, 0);
+	CHECK(fs->super->s_free_inodes_count == free_inodes,
+	      "inode_alloc_stats2 ignores an inode in a missing block group");
+
+	fs->super->s_inodes_count -= fs->super->s_inodes_per_group;
+	CHECK_RC(ext2fs_close_free(&fs), 0, "close fs");
+	close(fd);
+	unlink(path);
+	printf("  test_inode_group_bounds: ok\n");
+}
+
 int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 {
 	add_error_table(&et_ext2_error_table);
@@ -832,6 +887,7 @@ int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 	test_get_blocks_and_check_dir();
 	test_inode_timestamps();
 	test_inode_write_icache();
+	test_inode_group_bounds();
 
 	remove_error_table(&et_ext2_error_table);
 	printf("tst_inode: %d checks run, %d failed\n",

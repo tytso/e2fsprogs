@@ -209,7 +209,7 @@ struct ext2_group_desc *ext2fs_group_desc(ext2_filsys fs,
 	int		desc_size = EXT2_DESC_SIZE(fs->super) & ~7;
 	int		desc_per_blk = EXT2_DESC_PER_BLOCK(fs->super);
 
-	if (group > fs->group_desc_count)
+	if (group >= fs->group_desc_count)
 		return NULL;
 	if (gdp)
 		return (struct ext2_group_desc *)((char *)gdp +
