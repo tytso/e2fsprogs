@@ -1,0 +1,6 @@
+htree_dump /d1
+Number of entries (count): 65535
+Number of entries (limit): 124
+Corrupted htree node: at most 124 entries fit in this block
+dirsearch /d2 foofile
+search_dir_block: corrupted directory block N

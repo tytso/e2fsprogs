@@ -1,0 +1,54 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+
+$MKE2FS -q -F -o Linux -b 1024 $TMPFILE 512 > /dev/null 2>&1
+$DEBUGFS -w -R "mkdir /d1" $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w -R "mkdir /d2" $TMPFILE > /dev/null 2>&1
+# EXT2_INDEX_FL, so that debugfs reads /d1 as a hash-indexed directory
+$DEBUGFS -w -R "sif /d1 flags 0x1000" $TMPFILE > /dev/null 2>&1
+
+d1=$($DEBUGFS -R "bmap /d1 0" $TMPFILE 2>/dev/null)
+d2=$($DEBUGFS -R "bmap /d2 0" $TMPFILE 2>/dev/null)
+
+# A dx_root_info with hash_version 1 and info_length 8 at offset 24,
+# followed by a dx_countlimit whose limit is the real maximum for a 1k
+# block (124) and whose count is 65535.
+printf '\000\000\000\000\001\010\000\000\174\000\377\377' |
+	$DD of=$TMPFILE bs=1 seek=$((d1 * 1024 + 24)) conv=notrunc \
+		> /dev/null 2>&1
+# Shrink the rec_len of the ".." entry of /d2 from 1012 to 1004 and put a
+# last entry with rec_len 8 and name_len 7 at offset 1016, so its name
+# starts at the first byte past the end of the block.
+printf '\354\003' |
+	$DD of=$TMPFILE bs=1 seek=$((d2 * 1024 + 16)) conv=notrunc \
+		> /dev/null 2>&1
+printf '\001\000\000\000\010\000\007\000' |
+	$DD of=$TMPFILE bs=1 seek=$((d2 * 1024 + 1016)) conv=notrunc \
+		> /dev/null 2>&1
+
+echo "htree_dump /d1" > $OUT.new
+$DEBUGFS -R "htree_dump /d1" $TMPFILE 2>/dev/null |
+	$EGREP "^(Number of entries|Corrupted htree node)" >> $OUT.new
+echo "dirsearch /d2 foofile" >> $OUT.new
+$DEBUGFS -R "dirsearch /d2 foofile" $TMPFILE 2>&1 |
+	sed -e 's/\(corrupted directory block\) [0-9]*/\1 N/' >> $OUT.new
+
+sed -f $cmd_dir/filter.sed -e "s;$TMPFILE;test.img;" $OUT.new > $OUT
+rm -f $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP d1 d2 status
