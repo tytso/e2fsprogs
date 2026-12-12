@@ -874,6 +874,78 @@ static void test_set_size_buffer_coherency(void)
 	printf("test_set_size_buffer_coherency: completed\n");
 }
 
+/*
+ * Suite 7: an inline-data inode whose i_size claims more data than the inode
+ * actually holds must not read past the file's inline data buffer.
+ */
+static void test_inline_data_short_data(void)
+{
+	ext2_filsys		fs = NULL;
+	struct ext2_inode	inode;
+	ext2_file_t		file = NULL;
+	unsigned char		wbuf[40], rbuf[256];
+	unsigned int		written = 0, got = 0;
+	int			i;
+	errcode_t		retval;
+
+	setup_fs(&fs, 512, 64);
+	init_reg_inode(fs, 12, EXT4_INLINE_DATA_FL, &inode);
+	retval = ext2fs_inline_data_init(fs, 12);
+	check_err("short_inline_init", retval, 0);
+
+	for (i = 0; i < (int) sizeof(wbuf); i++)
+		wbuf[i] = (unsigned char) (0x5A + i);
+
+	retval = ext2fs_file_open(fs, 12, EXT2_FILE_WRITE, &file);
+	check_err("short_open_rw", retval, 0);
+	retval = ext2fs_file_write(file, wbuf, sizeof(wbuf), &written);
+	check_err("short_write_40", retval, 0);
+	check_u64("short_written_40", written, sizeof(wbuf));
+	retval = ext2fs_file_close(file);
+	check_err("short_close_rw", retval, 0);
+
+	/*
+	 * Forge an i_size far past the 60 bytes of inline data this inode
+	 * holds, the way a corrupted filesystem would.
+	 */
+	retval = ext2fs_read_inode(fs, 12, &inode);
+	check_err("short_read_inode", retval, 0);
+	inode.i_size = 1024 * 1024;
+	retval = ext2fs_write_inode(fs, 12, &inode);
+	check_err("short_write_inode", retval, 0);
+
+	retval = ext2fs_file_open(fs, 12, 0, &file);
+	check_err("short_open_ro", retval, 0);
+
+	/* The inline data that is present still reads back correctly */
+	memset(rbuf, 0xEE, sizeof(rbuf));
+	retval = ext2fs_file_read(file, rbuf, sizeof(rbuf), &got);
+	check_err("short_read_head", retval, 0);
+	check_u64("short_head_got", got, sizeof(rbuf));
+	check_u64("short_head_match",
+		  memcmp(rbuf, wbuf, sizeof(wbuf)) == 0, 1);
+	check_u64("short_head_padded",
+		  ext2fs_mem_is_zero((char *) rbuf + sizeof(wbuf),
+				     sizeof(rbuf) - sizeof(wbuf)), 1);
+
+	/* A read past the inline data is a hole, and must not expose memory */
+	retval = ext2fs_file_llseek(file, 1024 * 1024 - sizeof(rbuf),
+				    EXT2_SEEK_SET, NULL);
+	check_err("short_seek_tail", retval, 0);
+	memset(rbuf, 0xEE, sizeof(rbuf));
+	retval = ext2fs_file_read(file, rbuf, sizeof(rbuf), &got);
+	check_err("short_read_tail", retval, 0);
+	check_u64("short_tail_got", got, sizeof(rbuf));
+	check_u64("short_tail_zero",
+		  ext2fs_mem_is_zero((char *) rbuf, sizeof(rbuf)), 1);
+
+	retval = ext2fs_file_close(file);
+	check_err("short_close_ro", retval, 0);
+
+	teardown_fs(&fs);
+	printf("test_inline_data_short_data: completed\n");
+}
+
 int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 {
 	add_error_table(&et_ext2_error_table);
@@ -884,6 +956,7 @@ int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 	test_inline_data_fileio();
 	test_share_dup_dedup();
 	test_set_size_buffer_coherency();
+	test_inline_data_short_data();
 
 	if (test_fail == 0)
 		printf("libext2fs fileio unit tests passed!\n");

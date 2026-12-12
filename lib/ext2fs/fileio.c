@@ -276,12 +276,20 @@ ext2fs_file_read_inline_data(ext2_file_t file, void *buf,
 	if (size > isize)
 		size = isize;
 
-	count = size - file->pos;
-	if (count > wanted)
-		count = wanted;
-	memcpy(buf, file->buf + file->pos, count);
-	file->pos += count;
-	buf = (char *) buf + count;
+	/*
+	 * Conversely, isize can be larger than the inline data that is
+	 * actually present, so file->pos can be past the end of the inline
+	 * data while still being below isize.  Subtracting it from size would
+	 * then wrap around and copy out whatever follows file->buf.
+	 */
+	if (file->pos < size) {
+		count = size - file->pos;
+		if (count > wanted)
+			count = wanted;
+		memcpy(buf, file->buf + file->pos, count);
+		file->pos += count;
+		buf = (char *) buf + count;
+	}
 
 	/* zero-fill the rest of the buffer */
 	wanted -= count;
