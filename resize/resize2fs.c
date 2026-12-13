@@ -127,7 +127,9 @@ errcode_t resize_fs(ext2_filsys fs, blk64_t *new_size, int flags,
 
 	fs->super->s_state |= EXT2_ERROR_FS;
 	ext2fs_mark_super_dirty(fs);
-	ext2fs_flush(fs);
+	retval = ext2fs_flush(fs);
+	if (retval)
+		goto errout;
 
 	init_resource_track(&rtrack, "fix_uninit_block_bitmaps 1", fs->io);
 	fix_uninit_block_bitmaps(fs);
