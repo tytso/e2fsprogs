@@ -575,10 +575,10 @@ static void test_inode_timestamps(void)
 	struct ext2_inode	small;
 	unsigned int		i;
 	int			ok;
-#if (SIZEOF_TIME_T > 4)
 	char			path[64];
 	int			fd;
 	ext2_filsys		fs;
+#if (SIZEOF_TIME_T > 4)
 	struct ext2_inode	ino128;
 #endif
 
