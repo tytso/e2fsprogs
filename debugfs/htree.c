@@ -72,7 +72,7 @@ static void htree_dump_leaf_node(ext2_filsys fs, ext2_ino_t ino,
 	    (fs->super->s_flags & EXT2_FLAGS_UNSIGNED_HASH))
 		hash_alg += 3;
 
-	while (offset < fs->blocksize) {
+	while (offset + 8 <= fs->blocksize) {
 		dirent = (struct ext2_dir_entry *) (buf + offset);
 		errcode = ext2fs_get_rec_len(fs, dirent, &rec_len);
 		if (errcode) {
@@ -139,12 +139,12 @@ static void htree_dump_int_node(ext2_filsys fs, ext2_ino_t ino,
 				struct ext2_inode *inode,
 				struct ext2_dx_root_info * rootnode,
 				struct ext2_dx_entry *ent, __u32 crc,
-				char *buf, int level)
+				char *buf, int level, unsigned int ent_offset)
 {
 	struct ext2_dx_countlimit	dx_countlimit;
 	struct ext2_dx_tail		*tail;
 	int				hash, i;
-	int				limit, count;
+	int				limit, count, max_entries;
 	int				remainder;
 
 	dx_countlimit = *((struct ext2_dx_countlimit *) ent);
@@ -154,11 +154,16 @@ static void htree_dump_int_node(ext2_filsys fs, ext2_ino_t ino,
 	fprintf(pager, "Number of entries (count): %d\n", count);
 	fprintf(pager, "Number of entries (limit): %d\n", limit);
 
-	remainder = fs->blocksize - (limit * sizeof(struct ext2_dx_entry));
-	if (ent == (struct ext2_dx_entry *)(rootnode + 1))
-		remainder -= sizeof(struct ext2_dx_root_info) + 24;
-	else
-		remainder -= 8;
+	max_entries = (fs->blocksize - ent_offset) /
+		      sizeof(struct ext2_dx_entry);
+	if ((count > max_entries) || (limit > max_entries)) {
+		fprintf(pager, "Corrupted htree node: at most %d entries "
+			"fit in this block\n", max_entries);
+		return;
+	}
+
+	remainder = fs->blocksize - ent_offset -
+		    (limit * sizeof(struct ext2_dx_entry));
 	if (ext2fs_has_feature_metadata_csum(fs->super) &&
 	    remainder == sizeof(struct ext2_dx_tail)) {
 		tail = (struct ext2_dx_tail *)(ent + limit);
@@ -238,7 +243,7 @@ static void htree_dump_int_block(ext2_filsys fs, ext2_ino_t ino,
 	}
 	htree_dump_int_node(fs, ino, inode, rootnode,
 			    (struct ext2_dx_entry *) (buf+8),
-			    crc, cbuf, level);
+			    crc, cbuf, level, 8);
 errout:
 	free(cbuf);
 }
@@ -319,7 +324,8 @@ void do_htree_dump(int argc, ss_argv_t argv, int sci_idx EXT2FS_ATTR((unused)),
 	}
 	htree_dump_int_node(current_fs, ino, &inode, rootnode, ent, crc,
 			    buf + current_fs->blocksize,
-			    rootnode->indirect_levels);
+			    rootnode->indirect_levels,
+			    (unsigned int) ((char *) ent - buf));
 
 errout:
 	free(buf);
@@ -488,13 +494,22 @@ static int search_dir_block(ext2_filsys fs, blk64_t *blocknr,
 		return BLOCK_ABORT;
 #endif
 
-	while (offset < fs->blocksize) {
+	while (offset + 8 <= fs->blocksize) {
 		dirent = (struct ext2_dir_entry *) (p->buf + offset);
 		errcode = ext2fs_get_rec_len(fs, dirent, &rec_len);
 		if (errcode) {
-			com_err("htree_dump_leaf_inode", errcode,
+			com_err("search_dir_block", errcode,
 				"while getting rec_len for block %lu",
 				(unsigned long) *blocknr);
+			return BLOCK_ABORT;
+		}
+		if (((offset + rec_len) > fs->blocksize) ||
+		    (rec_len < 8) ||
+		    ((rec_len % 4) != 0) ||
+		    ((unsigned) ext2fs_dirent_name_len(dirent) + 8 > rec_len)) {
+			com_err("search_dir_block", 0,
+				"corrupted directory block %llu",
+				(unsigned long long) *blocknr);
 			return BLOCK_ABORT;
 		}
 		if (dirent->inode &&
