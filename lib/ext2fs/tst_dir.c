@@ -1116,6 +1116,56 @@ static void test_htree_split_leaf_edge_cases(void)
 }
 
 /*
+ * An HTree leaf whose entries stop short of the end of the block: the
+ * remaining bytes are too few to hold an entry header, so the split
+ * must report corruption instead of reading a header past the end of
+ * the block buffer.
+ */
+static void test_htree_split_leaf_short_tail(void)
+{
+	ext2_filsys		fs;
+	ext2_ino_t		hdir, ino;
+	char			*buf = NULL;
+	char			names[4][256], zname[256];
+	unsigned int		i, off;
+
+	fs = setup_fs(1024, 1024, 256, 256,
+		      EXT2_FEATURE_COMPAT_DIR_INDEX |
+		      EXT2_FEATURE_COMPAT_EXT_ATTR,
+		      EXT3_FEATURE_INCOMPAT_EXTENTS |
+		      EXT2_FEATURE_INCOMPAT_FILETYPE, 0);
+	ino = alloc_reg_inode(fs);
+	CHECK_RC(ext2fs_get_memzero(fs->blocksize, &buf), 0, "alloc buf");
+
+	/*
+	 * Three 255-character names (264 bytes each) and one
+	 * 220-character name (228 bytes) leave no free space and end at
+	 * offset 1020, four bytes short of the end of the block.
+	 */
+	off = 0;
+	for (i = 0; i < 3; i++) {
+		memset(names[i], 'a' + (int) i, 255);
+		names[i][255] = 0;
+		put_dirent(fs, buf, off, ino, names[i], 264);
+		off += 264;
+	}
+	memset(names[3], 'd', 220);
+	names[3][220] = 0;
+	put_dirent(fs, buf, off, ino, names[3], 228);
+	hdir = make_htree_dir(fs, "shorttail", buf);
+
+	memset(zname, 'z', 255);
+	zname[255] = 0;
+	CHECK_RC(ext2fs_link(fs, hdir, zname, ino, EXT2_FT_REG_FILE),
+		 EXT2_ET_DIR_CORRUPTED,
+		 "split of a leaf whose entries stop short of the block end");
+
+	ext2fs_free_mem(&buf);
+	teardown_fs(&fs);
+	printf("  test_htree_split_leaf_short_tail: ok\n");
+}
+
+/*
  * EXT2FS_LINK_APPEND makes ext2fs_link() try the directory's last
  * block first.  If the directory's size or block map doesn't lead to
  * such a block, it must fall back to searching the whole directory.
@@ -1669,6 +1719,7 @@ int main(int argc EXT2FS_ATTR((unused)), char *argv[] EXT2FS_ATTR((unused)))
 	test_htree_dx_link();
 	test_link_merges_unused_entries();
 	test_htree_split_leaf_edge_cases();
+	test_htree_split_leaf_short_tail();
 	test_link_append_fallback();
 	test_unlink_64k_block();
 	test_symlinks_namei_and_pathname();

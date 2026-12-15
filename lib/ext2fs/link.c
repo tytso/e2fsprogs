@@ -410,10 +410,22 @@ static errcode_t dx_split_leaf(ext2_filsys fs, ext2_ino_t dir,
 		return retval;
 	}
 	for (offset = 0; offset < fs->blocksize; offset += rec_len) {
+		if (fs->blocksize - offset < EXT2_DIR_ENTRY_HEADER_LEN) {
+			retval = EXT2_ET_DIR_CORRUPTED;
+			goto out;
+		}
 		de = (struct ext2_dir_entry *) ((char *)buf + offset);
 		retval = ext2fs_get_rec_len(fs, de, &rec_len);
 		if (retval)
 			goto out;
+		if ((rec_len < EXT2_DIR_ENTRY_HEADER_LEN) ||
+		    ((rec_len % 4) != 0) ||
+		    ((offset + rec_len) > fs->blocksize) ||
+		    ((unsigned) ext2fs_dirent_name_len(de) +
+		     EXT2_DIR_ENTRY_HEADER_LEN > rec_len)) {
+			retval = EXT2_ET_DIR_CORRUPTED;
+			goto out;
+		}
 		if (ext2fs_dirent_name_len(de) > 0 && de->inode) {
 			map[count].off = offset;
 			map[count].size = rec_len;

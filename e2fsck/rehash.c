@@ -170,6 +170,10 @@ static int fill_dir_block(ext2_filsys fs,
 
 		if (extended)
 			min_rec += EXT2_DIR_ENTRY_HASH_LEN;
+		if (fs->blocksize - dir_offset < EXT2_DIR_ENTRY_HEADER_LEN) {
+			fd->err = EXT2_ET_DIR_CORRUPTED;
+			return BLOCK_ABORT;
+		}
 		dirent = (struct ext2_dir_entry *) (dir + dir_offset);
 		(void) ext2fs_get_rec_len(fs, dirent, &rec_len);
 		name_len = ext2fs_dirent_name_len(dirent);

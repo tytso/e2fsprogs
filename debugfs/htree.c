@@ -73,6 +73,11 @@ static void htree_dump_leaf_node(ext2_filsys fs, ext2_ino_t ino,
 		hash_alg += 3;
 
 	while (offset < fs->blocksize) {
+		if (fs->blocksize - offset < EXT2_DIR_ENTRY_HEADER_LEN) {
+			fprintf(pager, "Corrupted directory block (%llu)!\n",
+				(unsigned long long) blk);
+			break;
+		}
 		dirent = (struct ext2_dir_entry *) (buf + offset);
 		errcode = ext2fs_get_rec_len(fs, dirent, &rec_len);
 		if (errcode) {
@@ -489,6 +494,8 @@ static int search_dir_block(ext2_filsys fs, blk64_t *blocknr,
 #endif
 
 	while (offset < fs->blocksize) {
+		if (fs->blocksize - offset < EXT2_DIR_ENTRY_HEADER_LEN)
+			goto corrupted;
 		dirent = (struct ext2_dir_entry *) (p->buf + offset);
 		errcode = ext2fs_get_rec_len(fs, dirent, &rec_len);
 		if (errcode) {
@@ -497,6 +504,12 @@ static int search_dir_block(ext2_filsys fs, blk64_t *blocknr,
 				(unsigned long) *blocknr);
 			return BLOCK_ABORT;
 		}
+		if ((rec_len < EXT2_DIR_ENTRY_HEADER_LEN) ||
+		    ((rec_len % 4) != 0) ||
+		    ((offset + rec_len) > fs->blocksize) ||
+		    ((unsigned) ext2fs_dirent_name_len(dirent) +
+		     EXT2_DIR_ENTRY_HEADER_LEN > rec_len))
+			goto corrupted;
 		if (dirent->inode &&
 		    p->len == ext2fs_dirent_name_len(dirent) &&
 		    strncmp(p->search_name, dirent->name,
@@ -510,5 +523,9 @@ static int search_dir_block(ext2_filsys fs, blk64_t *blocknr,
 		offset += rec_len;
 	}
 	return 0;
+corrupted:
+	com_err("search_dir_block", 0, "corrupted directory block %lu",
+		(unsigned long) *blocknr);
+	return BLOCK_ABORT;
 }
 
