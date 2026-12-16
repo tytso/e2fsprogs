@@ -751,6 +751,10 @@ static int probe_ntfs(struct blkid_probe *probe,
 	label_str[0] = 0;
 
 	while (1) {
+		if (attr_off + (int) sizeof(struct file_attribute) >
+		    mft_record_size)
+			break;
+
 		attr = (struct file_attribute *) (buf_mft + attr_off);
 		attr_len = blkid_le16(attr->len);
 		attr_type = blkid_le32(attr->type);
@@ -770,7 +774,11 @@ static int probe_ntfs(struct blkid_probe *probe,
 			if (val_len > sizeof(label_str))
 				val_len = sizeof(label_str)-1;
 
-			for (i=0, cp=label_str; i < val_len; i+=2,cp++) {
+			if ((val_off > attr_len) ||
+			    (val_len > (unsigned int) (attr_len - val_off)))
+				break;
+
+			for (i=0, cp=label_str; i+1 < val_len; i+=2,cp++) {
 				val = ((__u8 *) attr) + val_off + i;
 				*cp = val[0];
 				if (val[1])
@@ -1045,7 +1053,7 @@ static int probe_ocfs(struct blkid_probe *probe,
 {
 	struct ocfs_volume_header ovh;
 	struct ocfs_volume_label ovl;
-	__u32 major;
+	__u32 major, label_len, mount_len;
 
 	memcpy(&ovh, buf, sizeof(ovh));
 	memcpy(&ovl, buf+512, sizeof(ovl));
@@ -1056,8 +1064,15 @@ static int probe_ocfs(struct blkid_probe *probe,
 	else if (major >= 9)
 		blkid_set_tag(probe->dev,"SEC_TYPE","ntocfs",sizeof("ntocfs"));
 
-	blkid_set_tag(probe->dev, "LABEL", ovl.label, ocfslabellen(ovl));
-	blkid_set_tag(probe->dev, "MOUNT", ovh.mount, ocfsmountlen(ovh));
+	label_len = ocfslabellen(ovl);
+	if (label_len > sizeof(ovl.label))
+		label_len = sizeof(ovl.label);
+	mount_len = ocfsmountlen(ovh);
+	if (mount_len > sizeof(ovh.mount))
+		mount_len = sizeof(ovh.mount);
+
+	blkid_set_tag(probe->dev, "LABEL", ovl.label, label_len);
+	blkid_set_tag(probe->dev, "MOUNT", ovh.mount, mount_len);
 	set_uuid(probe->dev, ovl.vol_id, 0);
 	return 0;
 }
@@ -1200,6 +1215,7 @@ static int probe_hfs(struct blkid_probe *probe __BLKID_ATTR((unused)),
 	struct hfs_mdb *hfs = (struct hfs_mdb *)buf;
 	char	uuid_str[17];
 	__u64	uuid;
+	unsigned int label_len;
 
 	if ((memcmp(hfs->embed_sig, "H+", 2) == 0) ||
 	    (memcmp(hfs->embed_sig, "HX", 2) == 0))
@@ -1211,7 +1227,10 @@ static int probe_hfs(struct blkid_probe *probe __BLKID_ATTR((unused)),
 		sprintf(uuid_str, "%016llX", uuid);
 		blkid_set_tag(probe->dev, "UUID", uuid_str, 0);
 	}
-	blkid_set_tag(probe->dev, "LABEL", (char *)hfs->label, hfs->label_len);
+	label_len = hfs->label_len;
+	if (label_len > sizeof(hfs->label))
+		label_len = sizeof(hfs->label);
+	blkid_set_tag(probe->dev, "LABEL", (char *)hfs->label, label_len);
 	return 0;
 }
 
@@ -1319,6 +1338,10 @@ static int probe_hfsplus(struct blkid_probe *probe,
 
 	leaf_off = (__u64) (ext_block_start + leaf_block) * blocksize;
 
+	if (leaf_node_size < sizeof(struct hfsplus_bnode_descriptor) +
+			     sizeof(struct hfsplus_catalog_key))
+		return 0;
+
 	buf = get_buffer(probe, off + leaf_off, leaf_node_size);
 	if (!buf)
 		return 0;
@@ -1338,6 +1361,8 @@ static int probe_hfsplus(struct blkid_probe *probe,
 		return 0;
 
 	label_len = blkid_be16(key->unicode_len) * 2;
+	if (label_len > sizeof(key->unicode))
+		label_len = sizeof(key->unicode);
 	unicode_16be_to_utf8((unsigned char *)label, sizeof(label),
 			     key->unicode, label_len);
 	blkid_set_tag(probe->dev, "LABEL", label, 0);
@@ -1520,7 +1545,11 @@ static int probe_exfat(struct blkid_probe *probe,
     label = find_exfat_entry_label(probe, sb);
     if (label) {
         unsigned char utf8_label[128];
-        unicode_16le_to_utf8(utf8_label, sizeof(utf8_label), label->name, label->length * 2);
+        int label_len = label->length * 2;
+
+        if (label_len > (int) sizeof(label->name))
+            label_len = sizeof(label->name);
+        unicode_16le_to_utf8(utf8_label, sizeof(utf8_label), label->name, label_len);
         blkid_set_tag(probe->dev, "LABEL", (char *) utf8_label, 0);
     } else {
         blkid_set_tag(probe->dev, "LABEL", "disk", 4);

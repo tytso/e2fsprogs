@@ -43,8 +43,8 @@ do
 	fi
 	eval ./tst_probe $IMAGE $RMUUID > tests/$i.out
 	rm -f $IMAGE tests/$i.ok tests/$i.failed
-	cmp -s tests/$i.out $RESULTS
 	unset RMUUID
+	cmp -s tests/$i.out $RESULTS
 	if [ $? = 0 ];  then
 		echo ok
 		touch tests/$i.ok
