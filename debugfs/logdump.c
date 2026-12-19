@@ -591,6 +591,31 @@ static inline size_t journal_super_tag_bytes(journal_superblock_t *jsb)
 	return sz - sizeof(__u32);
 }
 
+/*
+ * Smallest value structure a fast commit tag must carry for the fields
+ * printed below to be present in the journal block.
+ */
+static size_t fc_tag_val_len(__u16 tag)
+{
+	switch (tag) {
+	case EXT4_FC_TAG_ADD_RANGE:
+		return sizeof(struct ext4_fc_add_range);
+	case EXT4_FC_TAG_DEL_RANGE:
+		return sizeof(struct ext4_fc_del_range);
+	case EXT4_FC_TAG_LINK:
+	case EXT4_FC_TAG_UNLINK:
+	case EXT4_FC_TAG_CREAT:
+		return sizeof(struct ext4_fc_dentry_info);
+	case EXT4_FC_TAG_INODE:
+		return sizeof(struct ext4_fc_inode);
+	case EXT4_FC_TAG_TAIL:
+		return sizeof(struct ext4_fc_tail);
+	case EXT4_FC_TAG_HEAD:
+		return sizeof(struct ext4_fc_head);
+	}
+	return 0;
+}
+
 static void dump_fc_block(FILE *out_file, char *buf, int blocksize,
 			  tid_t transaction, int *fc_done)
 {
@@ -601,13 +626,26 @@ static void dump_fc_block(FILE *out_file, char *buf, int blocksize,
 	struct ext4_fc_dentry_info	*dentry_info;
 	struct ext4_fc_tail		*tail;
 	struct ext3_extent	*ex;
-	__u8			*cur, *val;
+	__u8			*cur, *val, *end;
+	size_t			tag_len, dname_len;
 
 	*fc_done = 0;
-	for (cur = (__u8 *)buf; cur < (__u8 *)buf + blocksize;
-	     cur = cur + sizeof(tl) + le16_to_cpu(tl.fc_len)) {
+	end = (__u8 *)buf + blocksize;
+	for (cur = (__u8 *)buf; (size_t)(end - cur) >= sizeof(tl);
+	     cur = val + tag_len) {
 		memcpy(&tl, cur, sizeof(tl));
 		val = cur + sizeof(tl);
+		tag_len = le16_to_cpu(tl.fc_len);
+
+		/*
+		 * Stop if the tag or its value structure does not fit in
+		 * what is left of the journal block.
+		 */
+		if (tag_len > (size_t)(end - val) ||
+		    tag_len < fc_tag_val_len(le16_to_cpu(tl.fc_tag))) {
+			*fc_done = 1;
+			return;
+		}
 
 		switch (le16_to_cpu(tl.fc_tag)) {
 		case EXT4_FC_TAG_ADD_RANGE:
@@ -636,12 +674,13 @@ static void dump_fc_block(FILE *out_file, char *buf, int blocksize,
 		case EXT4_FC_TAG_UNLINK:
 		case EXT4_FC_TAG_CREAT:
 			dentry_info = (struct ext4_fc_dentry_info *)val;
+			dname_len = tag_len - sizeof(*dentry_info);
 			fprintf(out_file,
-				"tag %s, parent %d, ino %d, name \"%s\"\n",
+				"tag %s, parent %d, ino %d, name \"%.*s\"\n",
 				tag2str(tl.fc_tag),
 				le32_to_cpu(dentry_info->fc_parent_ino),
 				le32_to_cpu(dentry_info->fc_ino),
-				dentry_info->fc_dname);
+				(int) dname_len, dentry_info->fc_dname);
 			break;
 		case EXT4_FC_TAG_INODE:
 			fprintf(out_file, "tag %s, inode %d\n",
@@ -770,7 +809,7 @@ static void dump_revoke_block(FILE *out_file, char *buf,
 		max = blocksize;
 	}
 
-	while (offset < max) {
+	while (offset + tag_size <= max) {
 		if (tag_size == sizeof(__u32)) {
 			__u32 *entry = (__u32 *) (buf + offset);
 			rblock = be32_to_cpu(*entry);

@@ -1,0 +1,36 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+
+$MKE2FS -q -F -o Linux -t ext4 -b 1024 -O fast_commit,^metadata_csum \
+	-E lazy_itable_init=0,lazy_journal_init=0 \
+	-U 11111111-1111-1111-1111-111111111111 $TMPFILE 2560 > /dev/null 2>&1
+
+# Journal logical block 1025 is the first fast commit block of the journal
+# created above.  Put a dentry tag (fc_tag=3, fc_len=8) in its last four
+# bytes, so that the tag header fits in the block but its value structure
+# starts at the end of it.
+fc0=$($DEBUGFS -R "bmap <8> 1025" $TMPFILE 2>/dev/null)
+printf '\003\000\010\000' |
+	$DD of=$TMPFILE bs=1 seek=$((fc0 * 1024 + 1020)) conv=notrunc \
+		> /dev/null 2>&1
+
+$DEBUGFS -R "logdump" $TMPFILE 2>/dev/null > $OUT.new
+sed -f $cmd_dir/filter.sed -e "s;$TMPFILE;test.img;" $OUT.new > $OUT
+rm -f $TMPFILE $OUT.new
+
+cmp -s $OUT $EXP
+status=$?
+if [ "$status" = 0 ] ; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+
+unset OUT EXP fc0 status
