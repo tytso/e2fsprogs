@@ -615,6 +615,10 @@ static int rewrite_dir_block(ext2_filsys fs,
 
 		/* Find last and penultimate dirent */
 		while ((char *)de < top) {
+			if (top - (char *)de < EXT2_DIR_ENTRY_HEADER_LEN) {
+				ctx->errcode = EXT2_ET_DIR_CORRUPTED;
+				return BLOCK_ABORT;
+			}
 			penultimate_de = last_de;
 			last_de = de;
 			ctx->errcode = ext2fs_get_rec_len(fs, de, &rec_len);

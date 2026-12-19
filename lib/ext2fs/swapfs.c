@@ -467,7 +467,7 @@ errcode_t ext2fs_dirent_swab_out2(ext2_filsys fs, char *buf,
 
 	p = buf;
 	end = buf + size;
-	while (p < end) {
+	while (end - p >= EXT2_DIR_ENTRY_HEADER_LEN) {
 		dirent = (struct ext2_dir_entry *) p;
 		retval = ext2fs_get_rec_len(fs, dirent, &rec_len);
 		if (retval)

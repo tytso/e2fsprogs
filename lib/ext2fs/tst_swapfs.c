@@ -1450,6 +1450,27 @@ static void test_dirent_swab(void)
 	retval = ext2fs_dirent_swab_in2(fs, buf, 4, 0);
 	check_err("dirent_swab_in2_short_4", retval, 0);
 
+	/*
+	 * Entries that stop four bytes short of the end of the buffer
+	 * leave no room for another entry header, so swapping must stop
+	 * there instead of reading and writing a dirent that straddles
+	 * the end of the buffer.
+	 */
+	memset(orig_buf, 0, 64);
+	write_dirent_host(orig_buf + 0, 12, 12,
+			  (EXT2_FT_REG_FILE << 8) | 4, "file");
+	write_dirent_host(orig_buf + 12, 13, 40,
+			  (EXT2_FT_DIR << 8) | 3, "sub");
+	orig_buf[56] = 0x0c;	/* a rec_len just past the end */
+	orig_buf[57] = 0x00;
+	orig_buf[58] = 0x5a;
+	orig_buf[59] = 0x6b;
+	memcpy(buf, orig_buf, 64);
+	retval = ext2fs_dirent_swab_out2(fs, buf, 56, 0);
+	check_err("dirent_swab_out2_short_tail", retval, 0);
+	check_mem("dirent_swab_out2_short_tail_guard", buf + 56,
+		  orig_buf + 56, 8);
+
 	/* 64KB blocksize where rec_len = 0xFFFF represents 65536 */
 	setup_test_fs(&fs64k, 65536, 256, 64, 0, EXT2_OS_LINUX);
 	memset(buf, 0, 64);
