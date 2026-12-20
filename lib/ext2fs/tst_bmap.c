@@ -521,6 +521,8 @@ static void test_extent_bmap(void)
 {
 	ext2_filsys		fs = NULL;
 	struct ext2_inode	inode;
+	struct ext2_extent_info	info;
+	ext2_extent_handle_t	handle = NULL;
 	blk64_t			b_init = 0, b_uninit = 0, pblk = 0;
 	blk64_t			mapped[10];
 	int			ret_flags = 0;
@@ -535,6 +537,17 @@ static void test_extent_bmap(void)
 	check_err("ext_empty_lookup", retval, 0);
 	check_u64("ext_empty_pblk", pblk, 0);
 	check_u64("ext_empty_flags", ret_flags, 0);
+
+	/* Unmapping a block in an empty extent tree is a no-op */
+	pblk = 0;
+	retval = ext2fs_bmap2(fs, 12, &inode, NULL, BMAP_SET, 10, NULL, &pblk);
+	check_err("ext_empty_unmap", retval, 0);
+	retval = ext2fs_extent_open2(fs, 12, &inode, &handle);
+	check_err("ext_empty_unmap_open", retval, 0);
+	retval = ext2fs_extent_get_info(handle, &info);
+	check_err("ext_empty_unmap_info", retval, 0);
+	check_u64("ext_empty_unmap_entries", info.num_entries, 0);
+	ext2fs_extent_free(handle);
 
 	/* Initialized extent allocation */
 	retval = ext2fs_bmap2(fs, 12, &inode, NULL, BMAP_ALLOC, 10,

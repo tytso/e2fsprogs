@@ -1316,6 +1316,9 @@ errcode_t ext2fs_extent_set_bmap(ext2_extent_handle_t handle,
 
 	/* special case if the extent tree is completely empty */
 	if ((handle->max_depth == 0) && (path->entries == 0)) {
+		/* nothing is mapped, so an unmap request is a no-op */
+		if (!physical)
+			return 0;
 		retval = ext2fs_extent_insert(handle, 0, &newextent);
 		return retval;
 	}
