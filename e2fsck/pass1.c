@@ -3003,6 +3003,10 @@ static void scan_extent_node(e2fsck_t ctx, struct problem_context *pctx,
 			problem = PR_1_EXTENT_BAD_START_BLK;
 		else if (extent.e_lblk < start_block)
 			problem = PR_1_OUT_OF_ORDER_EXTENTS;
+		else if (extent.e_lblk >= EXT_MAX_EXTENT_LBLK ||
+			 (is_leaf && extent.e_len > 0 &&
+			  last_lblk >= EXT_MAX_EXTENT_LBLK))
+			problem = PR_1_EXTENT_END_OUT_OF_BOUNDS;
 		else if ((end_block && last_lblk > end_block) &&
 			 !(last_lblk > eof_block &&
 			   ((extent.e_flags & EXT2_EXTENT_FLAGS_UNINIT) ||

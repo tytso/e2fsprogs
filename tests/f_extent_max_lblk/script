@@ -1,0 +1,30 @@
+if ! test -x $DEBUGFS_EXE; then
+	echo "$test_name: $test_description: skipped (no debugfs)"
+	return 0
+fi
+
+SKIP_GUNZIP="true"
+TEST_DATA="$test_name.tmp"
+
+dd if=/dev/zero of=$TMPFILE bs=1M count=2 > /dev/null 2>&1
+$MKE2FS -Ft ext4 -b 4096 -o Linux $TMPFILE > /dev/null 2>&1
+$DEBUGFS -w $TMPFILE << EOF > /dev/null 2>&1
+write /dev/null testfile
+setb 300 1
+extent_open testfile
+  insert_node 4294967295 1 300
+  extent_close
+set_inode_field testfile i_size_lo 0
+set_inode_field testfile i_size_hi 4096
+set_inode_field testfile i_blocks 8
+set_bg 0 free_blocks_count 485
+set_bg 0 bg_checksum calc
+set_super_value free_blocks_count 485
+q
+EOF
+
+. $cmd_dir/run_e2fsck
+
+rm -f $TEST_DATA
+
+unset E2FSCK_TIME TEST_DATA
