@@ -11,13 +11,13 @@
 
 #define _XOPEN_SOURCE 600 /* for inclusion of strptime() and strtoull */
 
+#include "config.h"
+
 #ifdef HAVE_STRTOULL
 #define STRTOULL strtoull
 #else
 #define STRTOULL strtoul
 #endif
-
-#include "config.h"
 #include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -344,6 +344,37 @@ static void do_verify_field_set_info(struct field_set_info *fields,
 	}
 }
 
+#ifdef HAVE_STRTOULL
+static struct field_set_info *find_field(struct field_set_info *fields,
+					 char *field);
+
+static void do_verify_parse_uint(void)
+{
+	char f_size[] = "i_size";
+	char v_size[] = "0x123456789abcdef0";
+	char f_blocks[] = "blocks_count";
+	char v_blocks[] = "0x100000001";
+	struct field_set_info *ss;
+	errcode_t err;
+
+	memset(&set_inode, 0, sizeof(set_inode));
+	ss = find_field(inode_fields, f_size);
+	assert(ss);
+	err = ss->func(ss, f_size, v_size);
+	assert(err == 0);
+	assert(set_inode.i_size == 0x9abcdef0U);
+	assert(set_inode.i_size_high == 0x12345678U);
+
+	memset(&set_sb, 0, sizeof(set_sb));
+	ss = find_field(super_fields, f_blocks);
+	assert(ss);
+	err = ss->func(ss, f_blocks, v_blocks);
+	assert(err == 0);
+	assert(set_sb.s_blocks_count == 1U);
+	assert(set_sb.s_blocks_count_hi == 1U);
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	do_verify_field_set_info(super_fields, &set_sb, sizeof(set_sb));
@@ -351,6 +382,9 @@ int main(int argc, char **argv)
 	do_verify_field_set_info(ext2_bg_fields, &set_gd, sizeof(set_gd));
 	do_verify_field_set_info(ext4_bg_fields, &set_gd4, sizeof(set_gd4));
 	do_verify_field_set_info(mmp_fields, &set_mmp, sizeof(set_mmp));
+#ifdef HAVE_STRTOULL
+	do_verify_parse_uint();
+#endif
 	return 0;
 }
 
