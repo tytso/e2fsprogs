@@ -459,7 +459,8 @@ on the root file system, pass the mode to the kernel as boot parameter, e.g.\&
 .TP
 .B journal
 All data is committed into the journal prior to being written into the
-main file system.
+main file system. This feature is deprecated and support will be removed
+in January 2028.
 .TP
 .B ordered
 This is the default mode.  All data is forced directly out to the main file
