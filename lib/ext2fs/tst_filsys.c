@@ -1143,6 +1143,45 @@ static void test_resize_inode_times(void)
 #endif
 }
 
+/*
+ * Every block group of a file system without sparse_super holds a backup
+ * superblock and group descriptor table, so the number of backup pointers
+ * that belong in a reserved GDT block can exceed the number of entries that
+ * block has room for.  ext2fs_create_resize_inode() has to reject that
+ * geometry rather than walk past the end of its buffer.
+ */
+static void test_resize_inode_dense_backups(void)
+{
+	struct ext2_super_block	param;
+	ext2_filsys		fs = NULL;
+	char			path[64];
+	int			fd;
+
+	fd = make_temp_file(path, (off_t) 32768 * 1024);
+
+	memset(&param, 0, sizeof(param));
+	ext2fs_blocks_count_set(&param, 32768); /* 511 groups @ 64 blocks */
+	param.s_blocks_per_group = 64;
+	param.s_inodes_count = 4096;
+	param.s_rev_level = EXT2_DYNAMIC_REV;
+	param.s_inode_size = 128;
+	param.s_reserved_gdt_blocks = 1;
+	/* sparse_super is deliberately left unset */
+	ext2fs_set_feature_resize_inode(&param);
+	CHECK_RC(ext2fs_initialize(path, EXT2_FLAG_RW | EXT2_FLAG_64BITS,
+				   &param, unix_io_manager, &fs),
+		 0, "init dense-backup fs with resize_inode");
+	CHECK(fs->group_desc_count - 1 > EXT2_ADDR_PER_BLOCK(fs->super),
+	      "more backup groups than a reserved GDT block can hold");
+	CHECK_RC(ext2fs_allocate_tables(fs), 0, "alloc_tables dense backups");
+	CHECK_RC(ext2fs_create_resize_inode(fs), EXT2_ET_RES_GDT_BLOCKS,
+		 "create_resize_inode rejects too many backup groups");
+
+	CHECK_RC(ext2fs_close_free(&fs), 0, "close dense-backup fs");
+	close(fd);
+	unlink(path);
+}
+
 int main(int argc EXT2FS_ATTR((unused)), char **argv EXT2FS_ATTR((unused)))
 {
 	add_error_table(&et_ext2_error_table);
@@ -1154,6 +1193,7 @@ int main(int argc EXT2FS_ATTR((unused)), char **argv EXT2FS_ATTR((unused)))
 	test_calculate_summary_stats();
 	test_dup_handle_and_resize_inode();
 	test_resize_inode_times();
+	test_resize_inode_dense_backups();
 
 	remove_error_table(&et_ext2_error_table);
 
