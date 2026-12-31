@@ -832,7 +832,8 @@ void check_resize_inode(e2fsck_t ctx)
 			if (!ext2fs_bg_has_super(fs, j))
 				continue;
 			expect = pblk + EXT2_GROUPS_TO_BLOCKS(fs->super, j);
-			if (ind_buf[ind_off] != expect)
+			if (ind_off >= (int) (fs->blocksize / 4) ||
+			    ind_buf[ind_off] != expect)
 				goto resize_inode_invalid;
 			ind_off++;
 		}

@@ -203,6 +203,15 @@ errcode_t ext2fs_create_resize_inode(ext2_filsys fs)
 		       fs->group_desc_count) {
 			blk_t expect = gdt_blk + grp * sb->s_blocks_per_group;
 
+			/*
+			 * A reserved GDT block only has room for apb backup
+			 * pointers, so a file system with more backup groups
+			 * than that cannot be described by a resize inode.
+			 */
+			if (last >= apb) {
+				retval = EXT2_ET_RES_GDT_BLOCKS;
+				goto out_dindir;
+			}
 			if (!gdt_buf[last]) {
 #ifdef RES_GDT_DEBUG
 				printf("added backup GDT %u grp %u@%u[%u]\n",
